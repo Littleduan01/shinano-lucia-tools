@@ -1,0 +1,55 @@
+{
+  "png_dir": "D:/assets/Shinano/PNG",
+  "items": [
+    {
+      "name": "shinano_body",
+      "png": "Shinano_body.png",
+      "donor": "0a52afbdb5bb111e"
+    },
+    {
+      "name": "shinano_costume",
+      "png": "Shinano_costume.png",
+      "donor": "3aeb7a4c0766c8ba"
+    },
+    {
+      "name": "shinano_face",
+      "png": "Shinano_face.png",
+      "donor": "7d508b9ab807c44b"
+    },
+    {
+      "name": "shinano_hair",
+      "png": "Shinano_hair.png",
+      "donor": "eaa3263b5432e2b7"
+    },
+    {
+      "name": "shinano_flat_n",
+      "solid": [
+        128,
+        128,
+        255,
+        255
+      ],
+      "donor": "01620f5ed02994df"
+    },
+    {
+      "name": "shinano_flat_spec",
+      "solid": [
+        0,
+        210,
+        0,
+        255
+      ],
+      "donor": "00022d55b6995d1b"
+    },
+    {
+      "name": "shinano_white",
+      "solid": [
+        255,
+        255,
+        255,
+        255
+      ],
+      "donor": "0017455d1d89ab0f"
+    }
+  ]
+}

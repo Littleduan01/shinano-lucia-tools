@@ -1,0 +1,18 @@
+# Only these source and documentation paths are eligible for normal staging.
+*
+!/.gitignore
+!/README.md
+!/builder/
+!/builder/Cargo.toml
+!/builder/Cargo.lock
+!/builder/src/
+!/builder/src/*.rs
+!/scripts/
+!/scripts/*.py
+!/docs/
+!/docs/*.md
+!/examples/
+!/examples/ttpf_plan.json
+!/patches/
+!/patches/vicerpf-resource-layout.patch
+!/patches/LICENSE-vicerpf.txt

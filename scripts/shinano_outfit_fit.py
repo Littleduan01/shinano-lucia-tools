@@ -1,0 +1,149 @@
+"""Fit the Shinano mesh over the original wardrobe, leaving that wardrobe intact."""
+import os
+from pathlib import Path
+import struct
+
+import numpy as np
+
+
+def smooth(t):
+    t = np.clip(t, 0.0, 1.0)
+    return t * t * (3 - 2 * t)
+
+
+def hide_inside_boot(data, iblob, material, rest, costume_u):
+    """Cull skin and tights below the boot opening, in the original bind pose."""
+    count = struct.unpack_from("<H", data, iblob)[0]
+    triangles, refs = struct.unpack_from("<II", data, iblob + 4)
+    descriptors = np.frombuffer(data, "<u4", count * 4, iblob + 12).reshape(count, 4)
+    start = iblob + 12 + 16 * count
+    words = np.frombuffer(data, "<u4", triangles, start)
+    remap = np.frombuffer(data, "<u2", refs, start + 4 * triangles)
+    first = (descriptors[:, 1] & 65535).astype(np.int64)
+    first[1:] += np.cumsum(np.diff(first) < 0) * 65536
+    local = np.column_stack((words & 127, (words >> 7) & 127, (words >> 14) & 127))
+    vertices = remap[first[words >> 21, None] + local]
+    center = rest[vertices].mean(axis=1)
+    hidden = (center[:, 2] < -.909) | ((center[:, 1] < .020) & (center[:, 2] < -.850))
+    if material == 2:
+        # The tights occupy the far-right UV island. Leather, buckles and
+        # straps below the ankles all sample separate islands to its left.
+        hidden &= (costume_u[vertices] > .85).all(axis=1)
+    # Keep the meshlet layout and its primitive indices, collapsing each
+    # covered triangle to its own first vertex.
+    vertex = words[hidden] & 127
+    meshlet = words[hidden] & np.uint32(0xffe00000)
+    words[hidden] = meshlet | (vertex << 14) | (vertex << 7) | vertex
+
+
+def fit(data, virt):
+    """Refit the existing face placement, coat panels and footwear in model space."""
+    grid = Path(os.environ.get("SHINANO_WORKSPACE", Path(__file__).resolve().parents[1])) / "exports/shinano/garment_clearance.npz"
+    with np.load(grid, allow_pickle=False) as archive:
+        ease = archive["ease"]
+        clearance = archive["clearance"]
+    if ease.shape != (49, 100) or clearance.shape != ease.shape:
+        raise ValueError("Unexpected hip clearance grid")
+    def q(at):
+        return struct.unpack_from("<Q", data, at)[0]
+    def ptr(at):
+        return q(at) - 0x50000000
+    def u32(at):
+        return struct.unpack_from("<I", data, at)[0]
+    dr = ptr(ptr(48))
+    model = ptr(ptr(ptr(dr + 80)))
+    bounds = ptr(model + 24)
+    count = struct.unpack_from("<H", data, model + 16)[0]
+    minima, maxima = [], []
+    for i in range(count):
+        material = struct.unpack_from("<H", data, ptr(model + 32) + 2 * i)[0]
+        geom = ptr(ptr(model + 8) + 8 * i)
+        vb = ptr(geom + 8)
+        n = u32(ptr(vb + 64) + 312) >> 10
+        blob = virt + q(vb + 24) - 0x60000000
+        if u32(blob + 108) != 2:
+            raise ValueError("Unsupported axis order on generated Shinano mesh")
+        origin = np.frombuffer(data, "<f4", 3, blob + 96).copy()
+        step = np.frombuffer(data, "<f4", 3, blob + 112).copy()
+        w = np.frombuffer(data, "<u8", n, blob + 128).copy()
+        packed = np.column_stack([((w >> 16 & 65535) << 8) | (w & 255),
+                                  ((w >> 32 & 65535) << 8) | (w >> 8 & 255), w >> 48])
+        pos = packed * step + origin
+        if material in (1, 2):
+            ib = ptr(ptr(geom + 64))
+            iblob = virt + q(ib + 24) - 0x60000000
+            costume_u = None
+            if material == 2:
+                uv_offset = u32(ptr(vb + 64) + 28 * 4)
+                uv = np.frombuffer(data, "<i2", 2 * n, blob + uv_offset).reshape(n, 2)
+                costume_u = (uv[:, 0] / 8.0 - 520) / 496
+            hide_inside_boot(data, iblob, material, pos, costume_u)
+        if material in (3, 4):
+            pos[:, 1] += .063  # Undo the original rigid face/hair fit.
+        x, y, z = pos.copy().T
+        neck = smooth((z - .345) / .158) * smooth((.23 - np.abs(x)) / .09)
+        pos[:, 1] -= .039 * neck
+        pos[:, 2] -= .010 * neck
+        if material in (1, 2):
+            foot = smooth((-.78 - z) / .13)
+            side = np.sign(x)
+            pos[:, 0] += foot * (.013 * side + .22 * (x - side * .145))
+            pos[:, 1] += foot * (-.020 + .09 * (y + .015))
+            pos[:, 2] += foot * .032 * smooth((z + 1.06) / .035)
+        if material == 2:
+            # The original flip-flop strap rises through the center of the
+            # leather vamp. Give the upper clearance while pinning the sole
+            # and tapering the adjustment to zero before the boot collar.
+            vamp = (smooth((z + 1.047) / .038) * smooth((.068 - y) / .060)
+                    * smooth((-.800 - z) / .075) * (costume_u < .85))
+            pos[:, 2] += .048 * vamp
+            angle = (np.arctan2(y + .015, x) + np.pi) * 100 / (2 * np.pi)
+            a = np.rint(angle).astype(int) % 100
+            h = np.clip(np.rint((z + .235) / .008).astype(int), 0, 48)
+            radius = np.hypot(x, y + .015)
+            weight = (smooth((z + .235) / .03) * smooth((.155 - z) / .04)
+                      * smooth((radius - .09) / .06) * smooth((.36 - radius) / .065))
+            sector = smooth((22 - np.minimum(abs(angle - 12), 100 - abs(angle - 12))) / 10)
+            gap = np.maximum(0, clearance[h, a] - radius) * .93
+            shift = weight * np.maximum(ease[h, a], np.minimum(.135, gap) * sector)
+            pos[:, 0] += shift * x / np.maximum(radius, .001)
+            pos[:, 1] += shift * (y + .015) / np.maximum(radius, .001)
+        lo = pos.min(0).astype("<f4")
+        hi = pos.max(0)
+        step = np.maximum((hi - lo) / [16777215, 16777215, 65535], [1e-8, 1e-8, 1e-6]).astype("<f4")
+        xq, yq, zq = np.rint((pos - lo) / step).clip(0, [16777215, 16777215, 65535]).astype(np.uint64).T
+        words = (zq << 48) | ((yq >> 8) << 32) | ((xq >> 8) << 16) | ((yq & 255) << 8) | (xq & 255)
+        data[blob + 96:blob + 108] = lo.tobytes()
+        data[blob + 112:blob + 124] = step.tobytes()
+        data[blob + 128:blob + 128 + 8 * n] = words.astype("<u8").tobytes()
+        ib = ptr(ptr(geom + 64))
+        iblob = virt + q(ib + 24) - 0x60000000
+        meshlets = struct.unpack_from("<H", data, iblob)[0]
+        triangles, refs = struct.unpack_from("<II", data, iblob + 4)
+        remap = np.frombuffer(data, "<u2", refs, iblob + 12 + 16 * meshlets + 4 * triangles)
+        wrap, previous = 0, 0
+        for j in range(meshlets):
+            at = iblob + 12 + 16 * j
+            w0, w1, w2, w3 = struct.unpack_from("<4I", data, at)
+            start = w1 & 65535
+            if start < previous:
+                wrap += 65536
+            previous = start
+            points = pos[remap[wrap + start:wrap + start + (w0 & 127) + 1]]
+            center = (points.max(0) + points.min(0)) * .5
+            rad = np.linalg.norm(points - center, axis=1).max() * 1.05 + .02
+            half = int(np.float16(rad).view("u2")) & 32767
+            cx, cy, cz = np.rint(2047.5 + center * 16).clip(0, 4095).astype(int)
+            struct.pack_into("<4I", data, at, (w0 & 0x8000FFFF) | (half << 16), w1,
+                             (w2 & 0xFF000000) | int(cx | cy << 12), (w3 & ~4095) | int(cz))
+        minima.append(lo)
+        maxima.append(hi)
+        struct.pack_into("<3f", data, bounds + (i + 1) * 32, *lo)
+        struct.pack_into("<3f", data, bounds + (i + 1) * 32 + 16, *hi)
+    lo, hi = np.min(minima, axis=0), np.max(maxima, axis=0)
+    struct.pack_into("<3f", data, bounds, *lo)
+    struct.pack_into("<3f", data, bounds + 16, *hi)
+    lo, hi = lo + [0, 0, 1], hi + [0, 0, 1]
+    struct.pack_into("<3f", data, dr + 48, *lo)
+    struct.pack_into("<3f", data, dr + 64, *hi)
+    struct.pack_into("<4f", data, dr + 32, *((lo + hi) * .5), np.linalg.norm(hi - lo) * .5 + .1)

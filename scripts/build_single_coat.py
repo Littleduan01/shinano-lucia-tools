@@ -1,0 +1,275 @@
+"""Build the single Lucia clothing replacement against the original packs.rpf.
+
+The default build produces the UV-remapped RPF and its matching peds_loose.ttpf
+(requires Pillow and NumPy). The --coat-only mode reproduces the earlier single-texture
+experiment with the existing injected peds_loose.ttpf.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import tempfile
+
+
+REPO = Path(__file__).resolve().parents[1]
+ROOT = Path(os.environ.get("SHINANO_WORKSPACE", REPO)).resolve()
+GAME = Path(os.environ.get("GTA6_GAME_DIR", ROOT / "game")).resolve()
+VICERPF = Path(os.environ.get("VICERPF_EXE", REPO / "tools/vicerpf/target/release/vicerpf.exe"))
+BUILDER = Path(os.environ.get("ZDD_BUILDER_EXE", REPO / "builder/target/release/zdd_builder.exe"))
+GARMENT = 0xD6470473FA1C966D
+ORIGINAL_ALBEDO = 0x2E67967223889F9D
+CATALOG = Path("packs.rpf/f06b207fe115dd02.zmt")
+ALBEDOS = Path("packs.rpf/3f22e3e5c26e8ada.zmt")
+DRAWABLE = Path("packs.rpf/93159f61256ff5ae.rpf/8ea3c5eddee0a20f.zdd")
+
+
+def read_entry(path):
+    return subprocess.check_output([VICERPF, "--exe", GAME / "game_scarlett_master.exe", "cat", path])
+
+
+def finish_pso(data):
+    # Same CHKS format and signed-byte hash as tools/vicerpf/src/pso.rs.
+    if data[-20:-12] != b"CHKS\0\0\0\x14":
+        raise ValueError("Missing final PSO checksum section")
+    data[-12:-4] = bytes(8)
+    h = 0x3FAC7125
+    for byte in memoryview(data).cast("b"):
+        h = ((h + byte) * 1025) & 0xFFFFFFFF
+        h ^= h >> 6
+    h = (h * 9) & 0xFFFFFFFF
+    h = ((h ^ (h >> 11)) * 32769) & 0xFFFFFFFF
+    struct.pack_into(">II", data, len(data) - 12, len(data), h)
+    return data
+
+
+def hide_lucia_body(data):
+    """Use the game's hidden-poly drawable for Lucia's two original skin kits."""
+    hidden_poly = 0x1A49A1C5BB7DA0A2
+    # Match the drawable AND the skin variant. The nude mesh GUIDs alone
+    # are shared by female NPCs with other appearances.
+    for drawable, albedo in [(0x78189D0486205147, 0x61210A63220F6879),
+                              (0x974FAD244FBACAD2, 0x684784BDAAF9DD3C)]:
+        state = struct.pack("<QQ", drawable, albedo)
+        if data.count(state) != 1:
+            raise ValueError("Expected one matching Lucia body skin state")
+        struct.pack_into("<Q", data, data.index(state), hidden_poly)
+
+
+def patch_wardrobe(key, painted=False, hide_body=False):
+    data = bytearray(read_entry(GAME / CATALOG))
+    # Only the three states of kit 8d4439dd, with its own normal and material.
+    fields = (GARMENT, ORIGINAL_ALBEDO, 0x8B66D565D9D65E47, 0xDD22A277199C194D)
+    before = struct.pack("<4Q", *fields)
+    after = struct.pack("<4Q", GARMENT, key, *fields[2:])
+    if data.count(before) != 3:
+        raise ValueError("Unexpected number of matching bikini wardrobe states")
+    data = data.replace(before, after)
+    if painted:
+        kit = struct.pack("<II", 0x8D4439DD, 0xBF796DCB)
+        if data.count(kit) != 1:
+            raise ValueError("Could not identify the clothing tint record")
+        at = data.index(kit)
+        if data[at + 28:at + 35] != struct.pack("<I3B", 2814957792, 0, 0, 0):
+            raise ValueError("Unexpected source palette or tint rows")
+        struct.pack_into("<I3B", data, at + 28, 0, 255, 255, 255)
+    if hide_body:
+        hide_lucia_body(data)
+    return finish_pso(data)
+
+
+def register_albedo(key):
+    data = bytearray(read_entry(GAME / ALBEDOS))
+    # The root is the last 80-byte block of PSIN on this build. Its second
+    # map is a table of 16 control bytes and 16 96-byte entries per group.
+    root = struct.unpack_from(">I", data, 4)[0] - 80
+    groups, count, block = struct.unpack_from("<IIQ", data, root + 16)
+    if (groups, count, block) != (32, 410, 1):
+        raise ValueError("Unknown albedo catalog layout")
+
+    def lookup(guid):
+        for step in range(groups):
+            group = ((guid >> 7) + step) % groups
+            base = 128 + group * 1552
+            for index, marker in enumerate(data[base:base + 16]):
+                entry = base + 16 + index * 96
+                if marker == 128:
+                    return False, base + index, entry
+                if marker == (guid & 127) and struct.unpack_from("<Q", data, entry)[0] == guid:
+                    return True, base + index, entry
+        raise ValueError("Full albedo catalog")
+
+    native = {}
+    for group in range(groups):
+        base = 128 + group * 1552
+        for index, marker in enumerate(data[base:base + 16]):
+            if marker < 128:
+                entry = base + 16 + index * 96
+                guid = struct.unpack_from("<Q", data, entry)[0]
+                native[guid] = entry
+    if len(native) != count or any(lookup(k)[2] != p for k, p in native.items()):
+        raise ValueError("Albedo catalog probe order differs from the original")
+    exists, control, entry = lookup(key)
+    if exists or any(data[entry:entry + 96]):
+        raise ValueError("New albedo needs an empty catalog slot")
+    src = native[ORIGINAL_ALBEDO]
+    data[entry:entry + 96] = data[src:src + 96]
+    struct.pack_into("<Q", data, entry, key)
+    struct.pack_into("<Q", data, entry + 32, key)
+    data[control] = key & 127
+    struct.pack_into("<I", data, root + 20, count + 1)
+    if not lookup(key)[0]:
+        raise ValueError("New albedo does not resolve")
+    return finish_pso(data)
+
+
+def member(data):
+    def pointer(at):
+        offset = struct.unpack_from("<Q", data, at)[0] - 0x50000000
+        if not 0 <= offset < len(data):
+            raise ValueError("Invalid drawable system pointer")
+        return offset
+    return pointer(32), pointer(pointer(pointer(48)) + 168)
+
+
+def build(output, atlas=True, lod_models=None, hide_head=True, hide_body=True):
+    required = [GAME / "game_scarlett_master.exe", GAME / "packs.rpf", VICERPF,
+                ROOT / "work/ttpf_out/peds_loose_inplace.ttpf.map.json",
+                ROOT / "work/shinano_dress/external_native_control.zdd",
+                ROOT / "work/shinano_dress/external_native_control.zdd.virt"]
+    if not (ROOT / "work/shinano_mod_loose/packs.rpf").is_dir():
+        raise FileNotFoundError("Missing local loose resource tree. See docs/INSTALL.md")
+    if atlas:
+        required.extend([BUILDER, ROOT / "work/ttpf_plan.json",
+                         ROOT / "work/ttpf_out/peds_loose_inplace.ttpf"])
+    if hide_head:
+        required.extend([ROOT / "work/fr1_all_lods.json", ROOT / "exports/shinano/garment_clearance.npz"])
+    missing = [str(path) for path in required if not path.is_file()]
+    if missing:
+        raise FileNotFoundError("Missing local build inputs (see docs/INSTALL.md):\n" + "\n".join(missing))
+    if output.exists() and any(output.iterdir()):
+        raise FileExistsError(f"Choose an empty output directory: {output}")
+    output.mkdir(parents=True, exist_ok=True)
+    if (output / "packs.rpf").exists():
+        raise FileExistsError(output / "packs.rpf")
+    key_map = json.loads((ROOT / "work/ttpf_out/peds_loose_inplace.ttpf.map.json").read_text())
+    key = int(key_map["shinano_costume"], 16)
+    model = ROOT / "work/shinano_dress/external_native_control.zdd"
+    data = bytearray(model.read_bytes())
+    # Keep the measured material identifiers, including the coat's 3e4ccd12.
+    def ptr(offset):
+        return struct.unpack_from("<Q", data, offset)[0] - 0x50000000
+
+    drawable = ptr(ptr(48))
+    group = ptr(drawable + 16)
+    shaders = ptr(group + 16)
+    for i in range(1, 5):
+        at = ptr(ptr(shaders + 8 * i) + 8) + 8
+        if struct.unpack_from("<I", data, at)[0] != 0x3E4CCCCD:
+            raise ValueError("Unexpected source shader constant")
+        struct.pack_into("<I", data, at, 0x3E4CCD10 + i)
+    ref = read_entry(GAME / DRAWABLE)
+    dest_key, dest_name = member(data)
+    src_key, src_name = member(ref)
+    name = ref[src_name:ref.index(0, src_name)]
+    old_length = data.index(0, dest_name) - dest_name
+    if len(name) > old_length:
+        raise ValueError("Source member name field is too short")
+    data[dest_key:dest_key + 4] = ref[src_key:src_key + 4]
+    data[dest_name:dest_name + old_length] = name.ljust(old_length, b"\0")
+    if atlas:
+        from shinano_atlas import make_atlas, mark_srgb, remap
+        source_plan = json.loads((ROOT / "work/ttpf_plan.json").read_text())
+        control = make_atlas(source_plan["png_dir"], output)
+        report = remap(data, int(model.with_suffix(".zdd.virt").read_text()), control)
+        (output / "uv_check.json").write_text(json.dumps(report, indent=2))
+        plan = {"png_dir": str(output), "items": [
+            {"name": "shinano_costume", "png": "Shinano_atlas.png", "donor": f"{key:016x}"},
+        ]}
+        plan_path = output / "atlas_plan.json"
+        plan_path.write_text(json.dumps(plan, indent=2))
+        subprocess.run([BUILDER, "--ttpf-put",
+                        ROOT / "work/ttpf_out/peds_loose_inplace.ttpf",
+                        output / "peds_loose.ttpf", plan_path], check=True)
+        mark_srgb(output / "peds_loose.ttpf", key)
+    changes = {DRAWABLE: data, CATALOG: patch_wardrobe(key, painted=atlas, hide_body=hide_body),
+               ALBEDOS: register_albedo(key)}
+    sizes = {DRAWABLE.with_suffix(".zdd.virt"): model.with_suffix(".zdd.virt").read_bytes()}
+    import lucia_head
+    head_changes, head_sizes = {}, {}
+    if hide_head:
+        from shinano_outfit_fit import fit
+        lucia_head.fit_shinano_head(data, int(sizes[DRAWABLE.with_suffix(".zdd.virt")]))
+        fit(data, int(sizes[DRAWABLE.with_suffix(".zdd.virt")]))
+        head_changes, head_sizes = lucia_head.assets(ROOT, GAME, read_entry)
+        changes.update(head_changes)
+        sizes.update(head_sizes)
+    if lod_models is not None:
+        if not atlas:
+            raise ValueError("Reduced atlas LODs require --atlas")
+        from shinano_lods import add_second_lod, drawable, prepare
+        middle_sys, middle_gfx, middle_report = prepare(lod_models / "middle.zdd", data, control, 0x3E4CCD20)
+        low_sys, low_gfx, low_report = prepare(lod_models / "low.zdd", data, control, 0x3E4CCD30)
+        if hide_head:
+            for system, graphics in [(middle_sys, middle_gfx), (low_sys, low_gfx)]:
+                fitted = system + graphics
+                lucia_head.fit_shinano_head(fitted, len(system))
+                fit(fitted, len(system))
+                graphics[:] = fitted[len(system):]
+                system[:] = fitted[:len(system)]
+        add_second_lod(middle_sys, middle_gfx, low_sys, low_gfx)
+        for name, system, graphics in [("d6470473fa1c966d", middle_sys, middle_gfx),
+                                       ("bfabbff9323055e1", low_sys, low_gfx)]:
+            rel = DRAWABLE.with_name(name + ".zdd")
+            native = read_entry(GAME / rel)
+            src, dst = drawable(native), drawable(system)
+            system[dst + 112:dst + 136] = native[src + 112:src + 136]
+            changes[rel] = system + graphics
+            sizes[rel.with_suffix(".zdd.virt")] = str(len(system)).encode()
+        (output / "lod_uv_check.json").write_text(json.dumps(
+            {"middle": middle_report, "low": low_report}, indent=2))
+    with tempfile.TemporaryDirectory(dir=output) as temp:
+        loose = Path(temp)
+        # Carry forward the existing independent non-drawable replacements.
+        original = ROOT / "work/shinano_mod_loose"
+        for path in original.rglob("*"):
+            if not path.is_file():
+                continue
+            rel = path.relative_to(original)
+            if rel in changes or rel in sizes:
+                continue
+            if rel.parent == lucia_head.PARTS and rel.name.removesuffix(".virt") in lucia_head.DELTAS:
+                continue
+            if path.parent.name == "cd7a054a02ce9125.rpf" and path.name.endswith((".zdd", ".zdd.virt")):
+                continue
+            target = loose / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, target)
+        for rel, payload in changes.items():
+            target = loose / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with target.open("xb") as f:
+                f.write(payload)
+        for rel, payload in sizes.items():
+            (loose / rel).write_bytes(payload)
+        subprocess.run([VICERPF, "mod", "pack", GAME, loose, "--out", output], check=True)
+    for rel, payload in changes.items():
+        if read_entry(output / rel) != payload:
+            raise ValueError(f"Packed entry differs from source: {rel}")
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("output", type=Path)
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--atlas", dest="atlas", action="store_true", help="Build the four-part diffuse atlas (default)")
+    mode.add_argument("--coat-only", dest="atlas", action="store_false", help="Rebuild the previous coat-only version")
+    ap.set_defaults(atlas=True)
+    ap.add_argument("--lod-models", type=Path, help="Include reduced middle.zdd and low.zdd from zdd_builder")
+    ap.add_argument("--keep-lucia-head", action="store_true", help="Leave the original player head visible")
+    ap.add_argument("--keep-lucia-body", action="store_true", help="Keep the original upper and lower body skin kits")
+    args = ap.parse_args()
+    build(args.output.resolve(), args.atlas, args.lod_models,
+          not args.keep_lucia_head and args.atlas, not args.keep_lucia_body and args.atlas)

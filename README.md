@@ -1,0 +1,25 @@
+# Shinano → Lucia · 模型适配工具
+
+这套 Windows 工具把自行准备的 Shinano 模型适配到 Lucia 的骨架，并将身体、服装、脸和头发的颜色贴图绑定到游戏实际绘制的服装条目。仓库发布 Rust 构建器、Blender / Python 脚本及资源打包工具的增量补丁。游戏、加载器、模型、贴图和生成的 Mod 包均由使用者在本地准备。
+
+**已有这套工作区的本地输入**，可以重新生成成对的 `packs.rpf` 和 `peds_loose.ttpf`。**已有自己构建的两个成品**，可直接从安装章节开始。首次克隆只获得源码，完整重建还依赖项目的本地中间资源，具体文件列在指南中。[构建、安装与卸载](docs/INSTALL.md)
+
+## 已验证的效果
+
+在旅馆近景，浅色头发和外套花纹使用各自的图集区域，脸与脖子衔接，衣摆盖住原版裹裙的系结。两只棕色鞋的前掌都能正确显示，鞋口上方保留黑袜。鞋面修正作用于信浓自己的网格。主角专属脸型按角色生效，切换服装后也会影响 Lucia 的原脸。远景 LOD、其他服装组合和全部剧情动画尚未逐一验证。
+
+## 源码导航
+
+| 文件 | 作用 |
+| --- | --- |
+| [build_single_coat.py](scripts/build_single_coat.py) | 构建入口。更新服装和颜色贴图目录、打包并回读核对关键条目 |
+| [adapt_shinano.py](scripts/adapt_shinano.py) | 在 Blender 中调整比例、重映射骨骼与权重、导出 GLB |
+| [builder](builder/src/main.rs) | 将准备好的 GLB 转换为 ZDD，生成 meshlet；读写外部 TTPF 贴图库 |
+| [shinano_atlas.py](scripts/shinano_atlas.py) | 构建四区图集，重写两套 UV 并核对采样区域 |
+| [lucia_head.py](scripts/lucia_head.py) | 处理 Lucia 的四级专属脸型以及眼、眉和睫毛 |
+| [shinano_outfit_fit.py](scripts/shinano_outfit_fit.py) | 对齐头颈，调整衣摆，裁去鞋里的袜面和皮肤 |
+| [vicerpf 补丁](patches/vicerpf-resource-layout.patch) | 支持资源虚拟块大小和同名不同类型条目的选择；适用版本见安装指南 |
+
+`scripts/reduce_shinano_lods.py` 与 `scripts/shinano_lods.py` 用于实验性的中、低精度模型。默认构建使用已实测的近景条目。
+
+这是非官方模组工具项目。第三方 vicerpf 补丁所涉及的上游代码附有其 [MIT 声明](patches/LICENSE-vicerpf.txt)。
