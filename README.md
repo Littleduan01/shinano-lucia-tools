@@ -6,13 +6,15 @@
 
 ## 已验证的效果
 
-在旅馆近景，浅色头发和外套花纹使用各自的图集区域，脸与脖子衔接，衣摆盖住原版裹裙的系结。两只棕色鞋的前掌都能正确显示，鞋口上方保留黑袜。鞋面修正作用于信浓自己的网格。主角专属脸型按角色生效，切换服装后也会影响 Lucia 的原脸。远景 LOD、其他服装组合和全部剧情动画尚未逐一验证。
+在旅馆近景，浅色头发和外套花纹使用各自的图集区域，脸与脖子衔接。原版裹裙和原版人字拖已通过衣柜槽指向隐藏网格的方式去除，信浓的白裙与棕色皮鞋完整露出，蹲下时不再有拖鞋穿出。主角专属脸型按角色生效，切换服装后也会影响 Lucia 的原脸。远景 LOD、其他服装组合和全部剧情动画尚未逐一验证。
+
+> 裹裙和人字拖各有三条状态记录共享同一个 drawable GUID，无法像身体皮肤那样用 drawable 加 albedo 双键隔离。隐藏作用于整组记录，所有引用同一套件的造型都会失去这两件原版服饰，NPC 影响尚未逐一实测。
 
 ## 源码导航
 
 | 文件 | 作用 |
 | --- | --- |
-| [build_single_coat.py](scripts/build_single_coat.py) | 构建入口。更新服装和颜色贴图目录、打包并回读核对关键条目 |
+| [build_single_coat.py](scripts/build_single_coat.py) | 构建入口。更新服装与颜色贴图目录、隐藏原版裹裙和人字拖、打包并回读核对关键条目 |
 | [adapt_shinano.py](scripts/adapt_shinano.py) | 在 Blender 中调整比例、重映射骨骼与权重、导出 GLB |
 | [builder](builder/src/main.rs) | 将准备好的 GLB 转换为 ZDD，生成 meshlet；读写外部 TTPF 贴图库 |
 | [shinano_atlas.py](scripts/shinano_atlas.py) | 构建四区图集，重写两套 UV 并核对采样区域 |

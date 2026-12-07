@@ -58,7 +58,54 @@ def hide_lucia_body(data):
         struct.pack_into("<Q", data, data.index(state), hidden_poly)
 
 
-def patch_wardrobe(key, painted=False, hide_body=False):
+def hide_lucia_skirt(data):
+    """Point the original tube-skirt states at the game's hidden-poly drawable.
+
+    The three states share one drawable GUID, so they cannot be told apart by a
+    drawable+albedo pair the way the body skins can. They are rewritten as a
+    group; every outfit that references this kit loses the skirt.
+    """
+    skirt = 0x04D1E5D618863ECA
+    hidden_poly = 0x1A49A1C5BB7DA0A2
+    needle = struct.pack("<Q", skirt)
+    hits = []
+    start = 0
+    while True:
+        at = data.find(needle, start)
+        if at < 0:
+            break
+        hits.append(at)
+        start = at + 1
+    if len(hits) != 3:
+        raise ValueError(f"Expected 3 tube-skirt states, found {len(hits)}")
+    for at in hits:
+        struct.pack_into("<Q", data, at, hidden_poly)
+
+
+def hide_lucia_shoes(data):
+    """Point the original flip-flops at the hidden-poly drawable.
+
+    The feet mesh is hidden with the lower body kit already; the flip-flops are
+    a separate shoe drawable and still poke through Shinano's boots when crouching.
+    """
+    shoes = 0x2084E181FF70873B
+    hidden_poly = 0x1A49A1C5BB7DA0A2
+    needle = struct.pack("<Q", shoes)
+    hits = []
+    start = 0
+    while True:
+        at = data.find(needle, start)
+        if at < 0:
+            break
+        hits.append(at)
+        start = at + 1
+    if len(hits) != 3:
+        raise ValueError(f"Expected 3 flip-flop states, found {len(hits)}")
+    for at in hits:
+        struct.pack_into("<Q", data, at, hidden_poly)
+
+
+def patch_wardrobe(key, painted=False, hide_body=False, hide_skirt=False, hide_shoes=False):
     data = bytearray(read_entry(GAME / CATALOG))
     # Only the three states of kit 8d4439dd, with its own normal and material.
     fields = (GARMENT, ORIGINAL_ALBEDO, 0x8B66D565D9D65E47, 0xDD22A277199C194D)
@@ -77,6 +124,10 @@ def patch_wardrobe(key, painted=False, hide_body=False):
         struct.pack_into("<I3B", data, at + 28, 0, 255, 255, 255)
     if hide_body:
         hide_lucia_body(data)
+    if hide_skirt:
+        hide_lucia_skirt(data)
+    if hide_shoes:
+        hide_lucia_shoes(data)
     return finish_pso(data)
 
 
@@ -134,7 +185,8 @@ def member(data):
     return pointer(32), pointer(pointer(pointer(48)) + 168)
 
 
-def build(output, atlas=True, lod_models=None, hide_head=True, hide_body=True):
+def build(output, atlas=True, lod_models=None, hide_head=True, hide_body=True,
+          hide_skirt=True, hide_shoes=True):
     required = [GAME / "game_scarlett_master.exe", GAME / "packs.rpf", VICERPF,
                 ROOT / "work/ttpf_out/peds_loose_inplace.ttpf.map.json",
                 ROOT / "work/shinano_dress/external_native_control.zdd",
@@ -190,11 +242,13 @@ def build(output, atlas=True, lod_models=None, hide_head=True, hide_body=True):
         ]}
         plan_path = output / "atlas_plan.json"
         plan_path.write_text(json.dumps(plan, indent=2))
-        subprocess.run([BUILDER, "--ttpf-put",
-                        ROOT / "work/ttpf_out/peds_loose_inplace.ttpf",
+        source_store = Path(os.environ.get("SHINANO_TTPF_SRC",
+                                           ROOT / "work/ttpf_out/peds_loose_inplace.ttpf"))
+        subprocess.run([BUILDER, "--ttpf-put", source_store,
                         output / "peds_loose.ttpf", plan_path], check=True)
         mark_srgb(output / "peds_loose.ttpf", key)
-    changes = {DRAWABLE: data, CATALOG: patch_wardrobe(key, painted=atlas, hide_body=hide_body),
+    changes = {DRAWABLE: data, CATALOG: patch_wardrobe(key, painted=atlas, hide_body=hide_body,
+                                                      hide_skirt=hide_skirt, hide_shoes=hide_shoes),
                ALBEDOS: register_albedo(key)}
     sizes = {DRAWABLE.with_suffix(".zdd.virt"): model.with_suffix(".zdd.virt").read_bytes()}
     import lucia_head
@@ -270,6 +324,9 @@ if __name__ == "__main__":
     ap.add_argument("--lod-models", type=Path, help="Include reduced middle.zdd and low.zdd from zdd_builder")
     ap.add_argument("--keep-lucia-head", action="store_true", help="Leave the original player head visible")
     ap.add_argument("--keep-lucia-body", action="store_true", help="Keep the original upper and lower body skin kits")
+    ap.add_argument("--keep-lucia-skirt", action="store_true", help="Keep the original tube skirt visible")
+    ap.add_argument("--keep-lucia-shoes", action="store_true", help="Keep the original flip-flops visible")
     args = ap.parse_args()
     build(args.output.resolve(), args.atlas, args.lod_models,
-          not args.keep_lucia_head and args.atlas, not args.keep_lucia_body and args.atlas)
+          not args.keep_lucia_head and args.atlas, not args.keep_lucia_body and args.atlas,
+          not args.keep_lucia_skirt and args.atlas, not args.keep_lucia_shoes and args.atlas)
