@@ -147,3 +147,88 @@ def fit(data, virt):
     struct.pack_into("<3f", data, dr + 48, *lo)
     struct.pack_into("<3f", data, dr + 64, *hi)
     struct.pack_into("<4f", data, dr + 32, *((lo + hi) * .5), np.linalg.norm(hi - lo) * .5 + .1)
+
+
+def _sgn(x):
+    return np.where(x >= 0, 1.0, -1.0)
+
+
+def _decode_octa(words):
+    ix = (words & 1023).astype(np.float64)
+    iy = ((words >> 10) & 1023).astype(np.float64)
+    ox = ix / 1023.0 * 2.0 - 1.0
+    oy = iy / 1023.0 * 2.0 - 1.0
+    nz = 1.0 - np.abs(ox) - np.abs(oy)
+    neg = nz < 0
+    if neg.any():
+        nx, ny = ox.copy(), oy.copy()
+        ox = np.where(neg, (1.0 - np.abs(ny)) * _sgn(nx), nx)
+        oy = np.where(neg, (1.0 - np.abs(nx)) * _sgn(ny), ny)
+    v = np.column_stack([ox, oy, nz])
+    v /= np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-9)
+    return v
+
+
+def _encode_octa(n):
+    v = n / np.maximum(np.abs(n).sum(1, keepdims=True), 1e-12)
+    nx, ny, nz = v[:, 0], v[:, 1], v[:, 2]
+    neg = nz < 0
+    ox = np.where(neg, (1.0 - np.abs(ny)) * _sgn(nx), nx)
+    oy = np.where(neg, (1.0 - np.abs(nx)) * _sgn(ny), ny)
+    ix = np.clip(np.rint((ox * 0.5 + 0.5) * 1023), 0, 1023).astype(np.uint32)
+    iy = np.clip(np.rint((oy * 0.5 + 0.5) * 1023), 0, 1023).astype(np.uint32)
+    return np.uint32(1 << 31) | np.uint32(512 << 20) | (iy << 10) | ix
+
+
+def smooth_forehead_normals(data, virt, top_z=.45, face_y=-.05):
+    """Average hair normals where the fit made vertices coincide on the forehead.
+
+    Must run after fit(): the neck shift moves hair vertices by up to 6 cm, which
+    creates new coincident pairs whose normals still point 10-90 degrees apart.
+    """
+    def pointer(at):
+        return struct.unpack_from("<Q", data, at)[0] - 0x50000000
+
+    def u32(at):
+        return struct.unpack_from("<I", data, at)[0]
+
+    dr = pointer(pointer(48))
+    model = pointer(pointer(pointer(dr + 80)))
+    count = struct.unpack_from("<H", data, model + 16)[0]
+    total = 0
+    for i in range(count):
+        material = struct.unpack_from("<H", data, pointer(model + 32) + 2 * i)[0]
+        if material != 4:
+            continue
+        geom = pointer(pointer(model + 8) + 8 * i)
+        vb = pointer(geom + 8)
+        n = u32(pointer(vb + 64) + 312) >> 10
+        blob = virt + struct.unpack_from("<Q", data, vb + 24)[0] - 0x60000000
+        fmt = pointer(vb + 64)
+        off_n = u32(fmt + 16)
+        origin = np.frombuffer(data, "<f4", 3, blob + 96).copy()
+        step = np.frombuffer(data, "<f4", 3, blob + 112).copy()
+        w = np.frombuffer(data, "<u8", n, blob + 128).copy()
+        pos = np.column_stack([((w >> 16 & 65535) << 8) | (w & 255),
+                               ((w >> 32 & 65535) << 8) | (w >> 8 & 255),
+                               w >> 48]) * step + origin
+        words = np.frombuffer(data, "<u4", n, blob + off_n).copy()
+        nrm = _decode_octa(words)
+        mask = (pos[:, 2] > top_z) & (pos[:, 1] < face_y)
+        if not mask.any():
+            continue
+        key = np.round(pos * 10000).astype(np.int64)
+        _, inv = np.unique(key, axis=0, return_inverse=True)
+        inv = np.asarray(inv).ravel()
+        acc = np.zeros((inv.max() + 1, 3))
+        cnt = np.zeros(inv.max() + 1)
+        np.add.at(acc, inv[mask], nrm[mask])
+        np.add.at(cnt, inv[mask], 1)
+        avg = acc / np.maximum(cnt[:, None], 1)
+        avg /= np.maximum(np.linalg.norm(avg, axis=1, keepdims=True), 1e-9)
+        new = nrm.copy()
+        new[mask] = avg[inv[mask]]
+        words[mask] = _encode_octa(new[mask])
+        data[blob + off_n:blob + off_n + 4 * n] = words.astype("<u4").tobytes()
+        total += int(mask.sum())
+    return total

@@ -40,6 +40,7 @@ cargo build --release --locked --manifest-path tools/vicerpf/Cargo.toml --bin vi
 | 工作区中的位置 | 内容及来源 |
 | --- | --- |
 | `work/shinano_dress/external_native_control.zdd` 及 `.zdd.virt` | 已用本地模型和原版材质模板准备的近景 drawable 与虚拟块大小。需要处于图集重映射之前的阶段 |
+| `exports/shinano/shinano_rigged.glb` | 与近景 ZDD 使用同一顶点和三角顺序的本地 GLB；图集构建使用其中的头发索引恢复分批接缝 |
 | `work/ttpf_out/ttpf_plan.json` | 下方命令按模型目录从[贴图计划](../examples/ttpf_plan.json)生成。原材料为 `PNG/Shinano_{body,costume,face,hair}.png` 四张原尺寸贴图。已有工作区仍可使用 `work/ttpf_plan.json` |
 | `work/ttpf_out/peds_loose_inplace.ttpf` 及 `.ttpf.map.json` | 用自己的**原版**贴图库及上述计划生成；命令见下方 |
 | `work/fr1_all_lods.json`（可选） | 缺省使用仓库内[当前游戏版本的七条眼眉资源记录](../examples/lucia_eye_entries.json)，原始网格仍从本机游戏读取 |
@@ -138,7 +139,7 @@ if (Test-Path -LiteralPath "$backup/packs.rpf") {
 
 如果任一步复制中断，保持游戏关闭，用同一备份恢复两处文件后再启动。
 
-## 当前实测版本的校验值
+## 原版裹裙与人字拖隐藏版本的校验值
 
 使用与旅馆近景实测版相同的本地输入重建后，两份输出与当时部署的文件逐字节一致。换用不同游戏资源或模型会得到不同的校验值。
 

@@ -105,12 +105,17 @@ def hide_lucia_shoes(data):
         struct.pack_into("<Q", data, at, hidden_poly)
 
 
-def patch_wardrobe(key, painted=False, hide_body=False, hide_skirt=False, hide_shoes=False):
+def patch_wardrobe(key, painted=False, hide_body=False, hide_skirt=False, hide_shoes=False,
+                   flat_normal=False):
     data = bytearray(read_entry(GAME / CATALOG))
     # Only the three states of kit 8d4439dd, with its own normal and material.
+    # The original normal map belongs to the bikini UV layout; after the atlas
+    # remap it samples unrelated pixels, so the flat normal is the diagnostic
+    # replacement until a matching normal atlas exists.
+    normal = 0x01620F5ED02994DF if flat_normal else 0x8B66D565D9D65E47
     fields = (GARMENT, ORIGINAL_ALBEDO, 0x8B66D565D9D65E47, 0xDD22A277199C194D)
     before = struct.pack("<4Q", *fields)
-    after = struct.pack("<4Q", GARMENT, key, *fields[2:])
+    after = struct.pack("<4Q", GARMENT, key, normal, fields[3])
     if data.count(before) != 3:
         raise ValueError("Unexpected number of matching bikini wardrobe states")
     data = data.replace(before, after)
@@ -205,7 +210,7 @@ def check_inputs(atlas, lod_models, hide_head):
         problems.append(f"缺少已准备的松散资源树：{loose}")
     if atlas:
         plan = texture_plan()
-        required.extend([BUILDER, plan, texture_store()])
+        required.extend([BUILDER, plan, texture_store(), ROOT / "exports/shinano/shinano_rigged.glb"])
         try:
             from PIL import Image
         except ImportError as error:
@@ -232,7 +237,7 @@ def check_inputs(atlas, lod_models, hide_head):
 
 
 def build(output, atlas=True, lod_models=None, hide_head=True, hide_body=True,
-          hide_skirt=True, hide_shoes=True):
+          hide_skirt=True, hide_shoes=True, flat_normal=False):
     check_inputs(atlas, lod_models, hide_head)
     if output.exists() and any(output.iterdir()):
         raise FileExistsError(f"Choose an empty output directory: {output}")
@@ -279,18 +284,24 @@ def build(output, atlas=True, lod_models=None, hide_head=True, hide_body=True,
                         output / "peds_loose.ttpf", plan_path], check=True)
         mark_srgb(output / "peds_loose.ttpf", key)
     changes = {DRAWABLE: data, CATALOG: patch_wardrobe(key, painted=atlas, hide_body=hide_body,
-                                                      hide_skirt=hide_skirt, hide_shoes=hide_shoes),
+                                                      hide_skirt=hide_skirt, hide_shoes=hide_shoes,
+                                                      flat_normal=flat_normal),
                ALBEDOS: register_albedo(key)}
     sizes = {DRAWABLE.with_suffix(".zdd.virt"): model.with_suffix(".zdd.virt").read_bytes()}
     import lucia_head
     head_changes, head_sizes = {}, {}
     if hide_head:
-        from shinano_outfit_fit import fit
+        from shinano_outfit_fit import fit, smooth_forehead_normals
         lucia_head.fit_shinano_head(data, int(sizes[DRAWABLE.with_suffix(".zdd.virt")]))
         fit(data, int(sizes[DRAWABLE.with_suffix(".zdd.virt")]))
+        smooth_forehead_normals(data, int(sizes[DRAWABLE.with_suffix(".zdd.virt")]))
         head_changes, head_sizes = lucia_head.assets(ROOT, GAME, read_entry)
         changes.update(head_changes)
         sizes.update(head_sizes)
+    if atlas:
+        from shinano_hair_batch import repair_hair_batches
+        repair_hair_batches(data, int(sizes[DRAWABLE.with_suffix(".zdd.virt")]),
+                            ROOT / "exports/shinano/shinano_rigged.glb")
     if lod_models is not None:
         if not atlas:
             raise ValueError("Reduced atlas LODs require --atlas")
@@ -358,6 +369,7 @@ if __name__ == "__main__":
     ap.add_argument("--keep-lucia-body", action="store_true", help="Keep the original upper and lower body skin kits")
     ap.add_argument("--keep-lucia-skirt", action="store_true", help="Keep the original tube skirt visible")
     ap.add_argument("--keep-lucia-shoes", action="store_true", help="Keep the original flip-flops visible")
+    ap.add_argument("--flat-normal", action="store_true", help="Diagnostic: use a flat normal map instead of the bikini normal")
     args = ap.parse_args()
     if args.check_inputs:
         try:
@@ -369,4 +381,5 @@ if __name__ == "__main__":
         ap.error("请提供输出目录，或使用 --check-inputs")
     build(args.output.resolve(), args.atlas, args.lod_models,
           not args.keep_lucia_head and args.atlas, not args.keep_lucia_body and args.atlas,
-          not args.keep_lucia_skirt and args.atlas, not args.keep_lucia_shoes and args.atlas)
+          not args.keep_lucia_skirt and args.atlas, not args.keep_lucia_shoes and args.atlas,
+          args.flat_normal)
