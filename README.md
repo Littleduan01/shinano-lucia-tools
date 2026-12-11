@@ -2,9 +2,9 @@
 
 这套 Windows 工具把自行准备的 Shinano 模型适配到 Lucia 的骨架，并将身体、服装、脸和头发的颜色贴图绑定到游戏实际绘制的服装条目。仓库发布 Rust 构建器、Blender / Python 脚本及资源打包工具的增量补丁。游戏、加载器、模型、贴图和生成的 Mod 包均由使用者在本地准备。
 
-**已有这套工作区的本地输入**，可以重新生成成对的 `packs.rpf` 和 `peds_loose.ttpf`。**已有自己构建的两个成品**，可直接从安装章节开始。首次克隆只获得源码，完整重建还依赖项目的本地中间资源，具体文件列在指南中。[构建、安装与卸载](docs/INSTALL.md)
+**Windows 玩家入口**为 Release 附件 `Install-Shinano.cmd`。双击后选择安装，按提示选择游戏、运行器工作目录和已解压的信浓模型。启动器下载同版本源码与工具，在本机生成资源。再次双击选择卸载，会恢复安装前的贴图库及加载器覆盖包。[玩家安装、卸载和问题诊断](docs/PLAYER.md)
 
-首次克隆后，可以用 `scripts/prepare_textures.py` 从自己的模型贴图和原版贴图库生成初始 TTPF，用 `scripts/build_single_coat.py --check-inputs` 检查打包环境。近景模型的材质合成、衣摆参数和松散覆盖资源仍需要准备好的工作区。[依赖和输入来源](docs/INSTALL.md#准备本地输入)
+已有工作区也可以继续运行 `scripts/build_single_coat.py --check-inputs` 和原有构建命令。[手动构建指南](docs/INSTALL.md)
 
 ## 已验证的效果
 
@@ -30,4 +30,4 @@
 
 `scripts/reduce_shinano_lods.py` 与 `scripts/shinano_lods.py` 用于实验性的中、低精度模型。默认构建使用已实测的近景条目。
 
-这是非官方模组工具项目。第三方 vicerpf 补丁所涉及的上游代码附有其 [MIT 声明](patches/LICENSE-vicerpf.txt)。
+本项目为非官方模组工具，原创代码和文档采用 [MIT 许可证](LICENSE)。随包的第三方工具按各自许可证分发，vicerpf 补丁保留[上游 MIT 声明](patches/LICENSE-vicerpf.txt)。游戏、模型和贴图的使用条件由各自权利人规定。

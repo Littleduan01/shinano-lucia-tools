@@ -2,6 +2,7 @@
 *
 !/.gitignore
 !/README.md
+!/LICENSE
 !/requirements.txt
 !/builder/
 !/builder/Cargo.toml
@@ -15,6 +16,13 @@
 !/examples/
 !/examples/ttpf_plan.json
 !/examples/lucia_eye_entries.json
+!/examples/groom_entries.json
+!/examples/model_order.json
+!/examples/skin_ties.json
+!/release/
+!/release/*.py
+!/release/*.cmd
+!/release/*.ps1
 !/patches/
 !/patches/vicerpf-resource-layout.patch
 !/patches/LICENSE-vicerpf.txt

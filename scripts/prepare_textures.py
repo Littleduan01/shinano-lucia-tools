@@ -11,7 +11,7 @@ REPO = Path(__file__).resolve().parents[1]
 ORIGINAL_SHA256 = "0c7ad96cf458be86c38f1cbdbc067f93ea444eda4a88c72b16d0ecdfcc91e311"
 
 
-def prepare(model_dir, original, workspace, builder):
+def prepare(model_dir, original, workspace, builder, run=subprocess.run):
     plan = json.loads((REPO / "examples/ttpf_plan.json").read_text(encoding="utf-8"))
     png_dir = model_dir.resolve() / "PNG"
     plan["png_dir"] = str(png_dir)
@@ -32,7 +32,7 @@ def prepare(model_dir, original, workspace, builder):
         plan_path = staged / "ttpf_plan.json"
         plan_path.write_text(json.dumps(plan, indent=2), encoding="utf-8")
         store = staged / "peds_loose_inplace.ttpf"
-        subprocess.run([builder, "--ttpf-put", original, store, plan_path], check=True)
+        run([builder, "--ttpf-put", original, store, plan_path], check=True)
         mapping = json.loads(store.with_suffix(".ttpf.map.json").read_text(encoding="utf-8"))
         if not store.is_file() or mapping != {item["name"]: item["donor"] for item in plan["items"]}:
             raise ValueError("构建器输出与贴图计划不匹配")

@@ -1,5 +1,7 @@
 # Windows 构建、安装与卸载
 
+普通玩家使用 [Release 启动器](PLAYER.md)。下文供手动编译、复建历史工作区和排查输入使用。
+
 已有自行构建的 `packs.rpf` 和 `peds_loose.ttpf` 时，从[安装](#安装)开始。要修改源码或重新生成这两个文件，先完成以下准备。命令使用 PowerShell，示例中的盘符、游戏目录和加载器目录请换成本机路径。
 
 ## 编译工具
@@ -48,11 +50,7 @@ cargo build --release --locked --manifest-path tools/vicerpf/Cargo.toml --bin vi
 | `exports/shinano/garment_clearance.npz` | 从本地模型和原版裙摆测得的贴合数据，含 `ease`、`clearance` 两个 49×100 数组 |
 | `work/shinano_mod_loose/packs.rpf/` | 已准备的松散覆盖资源树，保留各条目的相对路径及 `.virt`。完整构建会沿用这套树里的其他独立替换 |
 
-首次克隆可生成初始贴图库并使用内置眼眉索引。要从玩家原始素材完整重建，还缺以下制作步骤：
-
-1. 从支持版本的本机游戏取得 Lucia 参考骨架 `exports/lucia/lucia.glb` 和构建器所读的两个模板 `work/zdd_inspect/{663d66951664c244,8edb7a29d80ded8d}.zdd`。
-2. 将适配后的几何和原版材质模板合成为 `external_native_control.zdd` 并输出对应的 `.virt`。当前构建器能写 ZDD，正式近景输入还经过手工材质合成。
-3. 按目标版本重现衣摆贴合参数和松散覆盖树中的独立替换。空目录会漏掉这些替换。复建时应以选定版本的资源清单和回读结果核对。
+从玩家原料开始时，[输入生成脚本](../scripts/player_inputs.py)通过 SixNG 创建索引并导出 Lucia 骨架，运行 Blender 适配 FBX，再从原包读取两份材质模板和 1,635 个毛发条目。当前版使用零衣摆放量，在构建器生成的近景几何上恢复实测材质、三角顺序与等权骨骼顺序，并校验制作源 SHA-256。
 
 ```powershell
 $env:SHINANO_WORKSPACE = 'D:/ModWork'

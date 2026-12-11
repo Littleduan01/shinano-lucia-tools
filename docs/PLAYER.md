@@ -1,0 +1,25 @@
+# Windows 玩家安装与卸载
+
+准备 Windows x64、可由所选运行器启动的游戏和已启用的 RPF 覆盖功能，以及解压后的 Shinano ver1.02 AMS v0.0.12 模型。当前支持的原版 `packs.rpf` 的 SHA-256 是 `ed6c55c60112704f7e551cfbb2446f7f069bfd7caa1c257bc427595cf7434651`。模型文件夹下应直接看到 `FBX/Shinano.fbx` 和 `PNG`。构建盘预留至少 8 GiB，加载器盘预留约 4.8 GB，游戏盘预留约 140 MB。下载工具和便携 Blender 还需要额外空间。
+
+**运行器兼容性。** Darner 已验证旅馆近景。Vodka v0.5.5 搭配现有 `darner_rpf_mods.dll` 在读取重建的覆盖包后退出，这个组合未通过测试。
+
+1. 从同一 Release 下载 `Install-Shinano.cmd`，退出游戏及运行器，双击启动器。选择 **1 安装**。按需选择 HTTP 代理和 GitHub 镜像。代理只用于本次下载。镜像前缀后会拼接完整 GitHub URL。
+2. 启动器校验并解压同版本的源码、Python 和构建工具。系统中已有 Blender 5.3.0 时会尝试使用，首次缺少时从 Blender 官网下载并校验便携版。离线安装可将同版 `shinano-tools-v0.1.0-rc.1.zip` 和官方 `blender-5.3.0-windows-x64.zip` 放在启动器旁。
+3. 按提示拖入游戏根目录、运行器工作目录和模型根目录。游戏目录里应有 `game_scarlett_master.exe`，默认安装到运行器的 `mods/rpf`。自定义布局可指定运行器实际配置的覆盖目录；Darner 已有实机记录，其他运行器需分别验证其覆盖功能。如果游戏已装其他贴图 Mod，另外指定自己保留的原版 `peds_loose.ttpf`。查看目标路径后按回车确认。
+4. 等待窗口出现“安装完成”。源码在本机工具目录，模型、纹理、骨架、游戏原包均来自玩家本地。最后将同次构建的覆盖包和贴图库装到对应位置。已有同名覆盖包的其他 Mod 在安装期间停用。
+5. 用所选运行器启动，切到 Lucia 的对应穿搭。已验证的是旅馆存档近景，比基尼上衣资源名为 `brabikini_fr1_002_small_ws00_full`。其他衣服下也可能看到原脸被隐藏。当前版本由玩家在游戏中选择穿搭。
+
+**卸载或恢复**时先退出游戏及运行器，再双击同一个启动器选 **2 卸载**。保留安装前已有的同名整包，原先没有覆盖包时会清除本次生成的覆盖。备份位于目标文件旁（后缀为 `.before`），记录位于 `%LOCALAPPDATA%/Shinano-Lucia/installation.json`。请将它们保留到卸载完成。文件在安装后又被其他工具修改时，先另存该文件，再根据日志恢复。卸载完成后可删除本机工具缓存。
+
+**失败诊断**会显示当前操作和可复制给个人 agent 的提示词。诊断文件为 `%LOCALAPPDATA%/Shinano-Lucia/agent-help.txt` 及 `last-run.log`。检查完本机路径后自行决定分享哪些内容。
+
+## 维护者制作 Release
+
+在已配置 Rust/MSVC、Git 和 Python 3.12（含 pip）的 Windows x64 机器运行以下命令。SixNG 和 vicerpf 两个路径为相应上游的本地 Git 仓库。脚本从固定提交导出源码，从仓库补丁构建 vicerpf，并将第三方声明及上游源归档放入工具包。CPython 与依赖使用 Windows x64 版本。
+
+```powershell
+py -3.12 release/make_release.py --sixng D:/src/SixNG --vicerpf D:/src/vicerpf --cache D:/build/shinano --out D:/release/shinano
+```
+
+将输出的 CMD 和 ZIP 一同附在 `v0.1.0-rc.1` 标签的 GitHub Release。玩家通常只需要下载 CMD。重新制作 ZIP 后同时替换与其 SHA-256 配对的 CMD。维护者可用 `py -3.12 release/test_install.py` 在临时目录测试还原逻辑。
