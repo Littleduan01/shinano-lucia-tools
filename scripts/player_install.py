@@ -14,7 +14,8 @@ import uuid
 REPO = Path(__file__).resolve().parents[1]
 TOOLS = REPO / "tools"
 PHASE = "启动"
-VERSION = "v0.1.0-rc.1"
+VERSION = "v0.1.0-rc.2"
+RPF_LOADER_DLL = "darner_rpf_mods.dll"
 
 
 def progress(label):
@@ -114,20 +115,36 @@ def folder(label, supplied, marker):
         print(f"这个位置找不到 {expected}，请重新选择。")
 
 
-def install(args, home, journal):
-    from player_inputs import build_inputs
-    from prepare_textures import ORIGINAL_SHA256
-    game = folder("选择游戏根目录", args.game, "game_scarlett_master.exe")
-    loader = folder("选择支持 mods/rpf 覆盖的运行器工作目录（自定义布局可直接选 RPF 覆盖目录）", args.loader, None)
-    model = folder("选择解压后的信浓模型目录", args.model, "FBX/Shinano.fbx")
-    pngs = ["body", "costume", "face", "hair", "costume_normal", "hair_normal"]
-    missing = [s for s in pngs if not (model / "PNG" / f"Shinano_{s}.png").is_file()]
-    if missing:
-        raise ValueError("模型包缺少 PNG：" + ", ".join(missing))
-    tex = game / "data/ttdb/peds/peds_loose.ttpf"
-    if args.overlay:
+def larpcity_root(loader):
+    if loader.name.lower() == "rpf" and loader.parent.name.lower() == "mods":
+        loader = loader.parent.parent
+    if loader.name.lower() == "bin" and (loader / "larp.exe").is_file():
+        loader = loader.parent
+    if (loader / "bin/larp.exe").is_file() and (loader / "bin/launch.ps1").is_file():
+        return loader
+    return None
+
+
+def install_targets(args, game, loader):
+    larp = larpcity_root(loader)
+    plugin = None
+    if larp is not None:
+        config = larp / "game-dir.txt"
+        if config.is_file():
+            with config.open(encoding="utf-8-sig") as stream:
+                configured = stream.readline().strip()
+            if configured and Path(configured).resolve() != game:
+                raise ValueError(f"LarpCity 配置的游戏目录是 {configured}。请选择该游戏目录，或用 configure.cmd 更新配置。")
+        overlay = larp / "mods/rpf"
+        if args.overlay and Path(args.overlay).resolve() != overlay.resolve():
+            raise ValueError(f"LarpCity 覆盖目录应为 {overlay}")
+        if not (TOOLS / RPF_LOADER_DLL).is_file():
+            raise FileNotFoundError(f"工具包缺少 LarpCity 适配 DLL：{TOOLS / RPF_LOADER_DLL}")
+        plugin = (larp / "mods").resolve() / RPF_LOADER_DLL
+        print(f"已识别 LarpCity，将同时安装 RPF 加载 DLL 到 {plugin.parent}。")
+    elif args.overlay:
         overlay = Path(args.overlay).resolve()
-    elif (loader / "mods/rpf").is_dir() or (loader / "mods/darner_rpf_mods.dll").is_file():
+    elif (loader / "mods/rpf").is_dir() or (loader / "mods" / RPF_LOADER_DLL).is_file():
         overlay = loader / "mods/rpf"
     elif loader.name.lower() == "rpf" and loader.parent.name.lower() == "mods":
         overlay = loader
@@ -135,10 +152,26 @@ def install(args, home, journal):
         overlay = folder("选择运行器配置中实际使用的 RPF 覆盖目录", None, None)
     else:
         overlay = loader / "mods/rpf"
-    rpf = overlay / "packs.rpf"
-    if rpf.resolve() == (game / "packs.rpf").resolve() or (
-            rpf.exists() and os.path.samefile(rpf, game / "packs.rpf")):
+
+    stock = game / "packs.rpf"
+    rpf = overlay.resolve() / "packs.rpf"
+    if rpf.resolve() == stock.resolve() or (rpf.exists() and stock.exists() and rpf.samefile(stock)):
         raise ValueError("覆盖目录与游戏原始 packs.rpf 重合，请选择运行器的 Mod 覆盖目录。")
+    return rpf, plugin
+
+
+def install(args, home, journal):
+    from player_inputs import build_inputs
+    from prepare_textures import ORIGINAL_SHA256
+    game = folder("选择游戏根目录", args.game, "game_scarlett_master.exe")
+    loader = folder("选择 LarpCity 或 Darner 的运行器目录（Darner 自定义布局可选 RPF 覆盖目录）", args.loader, None)
+    rpf, plugin = install_targets(args, game, loader)
+    model = folder("选择解压后的信浓模型目录", args.model, "FBX/Shinano.fbx")
+    pngs = ["body", "costume", "face", "hair", "costume_normal", "hair_normal"]
+    missing = [s for s in pngs if not (model / "PNG" / f"Shinano_{s}.png").is_file()]
+    if missing:
+        raise ValueError("模型包缺少 PNG：" + ", ".join(missing))
+    tex = game / "data/ttdb/peds/peds_loose.ttpf"
     if not tex.is_file() or not (game / "packs.rpf").is_file():
         raise ValueError("游戏目录缺少 packs.rpf 或 peds_loose.ttpf")
     original = Path(args.original).resolve() if args.original else tex
@@ -148,7 +181,8 @@ def install(args, home, journal):
         original = Path(input("游戏内贴图库已修改。请拖入单独保留的原版 peds_loose.ttpf：").strip().strip('"')).resolve()
         if checksum(original) != ORIGINAL_SHA256:
             raise ValueError("原版贴图库校验失败")
-    print(f"将安装到\n  {rpf}\n  {tex}\n现有文件会保留备份，可用同一启动器卸载。")
+    targets = [rpf, tex] if plugin is None else [rpf, tex, plugin]
+    print("将安装到\n  " + "\n  ".join(map(str, targets)) + "\n现有文件会保留备份，可用同一启动器卸载。")
     if rpf.exists():
         print("加载器已有同名覆盖包。安装期间，原覆盖包内的其他 Mod 将停用。")
     if not args.yes and input("请退出游戏和运行器。确认继续？[Y/n] ").strip().lower() not in ("", "y", "yes"):
@@ -169,7 +203,10 @@ def install(args, home, journal):
             output = work / "result"
             run([sys.executable, REPO / "scripts/build_single_coat.py", output], env=env, check=True)
         progress("安装到游戏并记录备份")
-        deploy(journal, [(output / "packs.rpf", rpf), (output / "peds_loose.ttpf", tex)])
+        pairs = [(output / "packs.rpf", rpf), (output / "peds_loose.ttpf", tex)]
+        if plugin is not None:
+            pairs.append((TOOLS / RPF_LOADER_DLL, plugin))
+        deploy(journal, pairs)
     print("安装完成。请从所选运行器启动游戏，Lucia 会自动穿上信浓造型。")
 
 
@@ -199,7 +236,7 @@ def main():
                 return
             progress("恢复安装前的文件")
             restore(journal, state)
-            print("已核对两处目标，安装前状态恢复完成。")
+            print(f"已核对 {len(state['files'])} 处目标，安装前状态恢复完成。")
             if args.action == "uninstall":
                 return
         if args.action == "install":

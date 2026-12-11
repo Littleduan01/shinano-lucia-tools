@@ -12,7 +12,8 @@ import urllib.request
 import zipfile
 
 REPO = Path(__file__).resolve().parents[1]
-VERSION = "v0.1.0-rc.1"
+VERSION = "v0.1.0-rc.2"
+RPF_LOADER = "darner_rpf_mods"
 SIXNG = "4b53554e128e8984165991f4045e358455d1d8e8"
 VICERPF = "582b5abee574c5a748728199322627dd7914d8ef"
 PY_URL = "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip"
@@ -46,6 +47,35 @@ def upstream(repo, revision, stage, name):
     return source
 
 
+def package_rpf_loader(project, kit, target):
+    manifest = project / "Cargo.toml"
+    platform = "x86_64-pc-windows-msvc"
+    run("cargo", "build", "--release", "--locked", "--lib", "--manifest-path", manifest,
+        "--target", platform, "--target-dir", target)
+    shutil.copy2(target / platform / "release" / f"{RPF_LOADER}.dll", kit / "tools")
+    source = kit / "rpf-loader"
+    shutil.copytree(project / "src", source / "src")
+    for name in ("Cargo.toml", "Cargo.lock"):
+        shutil.copy2(project / name, source)
+
+    metadata = json.loads(subprocess.check_output(
+        ["cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", platform,
+         "--manifest-path", manifest], text=True, encoding="utf-8"))
+    notices = kit / "third-party" / RPF_LOADER
+    for package in metadata["packages"]:
+        if package["source"] is None:
+            continue
+        root = Path(package["manifest_path"]).parent
+        destination = notices / f"{package['name']}-{package['version']}"
+        licenses = list(root.glob("LICENSE*"))
+        if package["name"] == "minhook":
+            licenses.append(root / "minhook/LICENSE.txt")
+        destination.mkdir(parents=True, exist_ok=True)
+        for license_file in licenses:
+            if license_file.is_file():
+                shutil.copy2(license_file, destination / license_file.relative_to(root).as_posix().replace("/", "-"))
+
+
 def package(args, kit, tmp):
     tool_dir = kit / "tools"
     tool_dir.mkdir(parents=True)
@@ -55,6 +85,7 @@ def package(args, kit, tmp):
     for name in ["README.md", "LICENSE", "requirements.txt", "builder/Cargo.toml", "builder/Cargo.lock"]:
         shutil.copy2(REPO / name, kit / name)
     shutil.copy2(build(REPO / "builder", "zdd_builder", args.cache / "builder"), tool_dir)
+    package_rpf_loader(args.rpf_loader, kit, args.cache / "rpf-loader")
 
     for name, path, revision, package_name in [
         ("sixng", args.sixng, SIXNG, "sixng-cli"), ("vicerpf", args.vicerpf, VICERPF, None)
@@ -95,6 +126,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     for name in ["sixng", "vicerpf", "cache", "out"]:
         p.add_argument("--" + name, type=Path, required=True)
+    p.add_argument("--rpf-loader", type=Path, default=REPO / "rpf-loader")
     args = p.parse_args()
     for name in vars(args):
         setattr(args, name, getattr(args, name).resolve())

@@ -1,8 +1,8 @@
 # Shinano → Lucia · 模型适配工具
 
-这套 Windows 工具把自行准备的 Shinano 模型适配到 Lucia 的骨架，并将身体、服装、脸和头发的颜色贴图绑定到游戏实际绘制的服装条目。仓库发布 Rust 构建器、Blender / Python 脚本及资源打包工具的增量补丁。游戏、加载器、模型、贴图和生成的 Mod 包均由使用者在本地准备。
+这套 Windows 工具把自行准备的 Shinano 模型适配到 Lucia 的骨架，并将身体、服装、脸和头发的颜色贴图绑定到游戏实际绘制的服装条目。仓库提供 Rust 构建器、RPF 覆盖加载器、Blender / Python 脚本和打包工具补丁。游戏、运行器、模型和贴图由使用者在本地准备，安装器在本机生成 Mod 包。
 
-**Windows 玩家入口**为 Release 附件 `Install-Shinano.cmd`。双击后选择安装，按提示选择游戏、运行器工作目录和已解压的信浓模型。启动器下载同版本源码与工具，在本机生成资源。再次双击选择卸载，会恢复安装前的贴图库及加载器覆盖包。[玩家安装、卸载和问题诊断](docs/PLAYER.md)
+**Windows 玩家入口**为 `Install-Shinano.cmd`。双击后按提示选择游戏目录、LarpCity 或 Darner 目录和已解压的信浓模型。工具在本机生成资源，为 LarpCity 安装 RPF 加载 DLL。再次双击选择卸载，会恢复安装前的文件。[玩家安装、卸载和问题诊断](docs/PLAYER.md)
 
 已有工作区也可以继续运行 `scripts/build_single_coat.py --check-inputs` 和原有构建命令。[手动构建指南](docs/INSTALL.md)
 

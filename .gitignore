@@ -9,6 +9,11 @@
 !/builder/Cargo.lock
 !/builder/src/
 !/builder/src/*.rs
+!/rpf-loader/
+!/rpf-loader/Cargo.toml
+!/rpf-loader/Cargo.lock
+!/rpf-loader/src/
+!/rpf-loader/src/*.rs
 !/scripts/
 !/scripts/*.py
 !/docs/
