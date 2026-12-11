@@ -46,11 +46,12 @@ def finish_pso(data):
 
 
 def hide_lucia_body(data):
-    """Use the game's hidden-poly drawable for Lucia's two original skin kits."""
+    """Hide the original upper, lower and first-person skin for Lucia's outfit."""
     hidden_poly = 0x1A49A1C5BB7DA0A2
     # Match the drawable AND the skin variant. The nude mesh GUIDs alone
     # are shared by female NPCs with other appearances.
     for drawable, albedo in [(0x78189D0486205147, 0x61210A63220F6879),
+                              (0xBF56412FD11C384A, 0x9138399AD1C3EE70),  # kit 343c3d48, phone hands
                               (0x974FAD244FBACAD2, 0x684784BDAAF9DD3C)]:
         state = struct.pack("<QQ", drawable, albedo)
         if data.count(state) != 1:
@@ -199,7 +200,7 @@ def texture_store():
     return Path(os.environ.get("SHINANO_TTPF_SRC", ROOT / "work/ttpf_out/peds_loose_inplace.ttpf"))
 
 
-def check_inputs(atlas, lod_models, hide_head):
+def check_inputs(atlas, lod_models, hide_head, restore_near_motion=True):
     required = [GAME / "game_scarlett_master.exe", GAME / "packs.rpf", VICERPF,
                 ROOT / "work/ttpf_out/peds_loose_inplace.ttpf.map.json",
                 ROOT / "work/shinano_dress/external_native_control.zdd",
@@ -222,6 +223,8 @@ def check_inputs(atlas, lod_models, hide_head):
                 required.extend(png_dir / f"Shinano_{part}.png" for part in PARTS)
             except (ValueError, TypeError, KeyError, OSError) as error:
                 problems.append(f"{plan}: {error}")
+    if atlas and hide_head and restore_near_motion:
+        required.append(ROOT / "exports/shinano/hand_bind_pivots.json")
     if hide_head:
         required.append(ROOT / "exports/shinano/garment_clearance.npz")
         try:
@@ -237,8 +240,8 @@ def check_inputs(atlas, lod_models, hide_head):
 
 
 def build(output, atlas=True, lod_models=None, hide_head=True, hide_body=True,
-          hide_skirt=True, hide_shoes=True, flat_normal=False):
-    check_inputs(atlas, lod_models, hide_head)
+          hide_skirt=True, hide_shoes=True, flat_normal=False, restore_near_motion=True):
+    check_inputs(atlas, lod_models, hide_head, restore_near_motion)
     if output.exists() and any(output.iterdir()):
         raise FileExistsError(f"Choose an empty output directory: {output}")
     output.mkdir(parents=True, exist_ok=True)
@@ -248,6 +251,11 @@ def build(output, atlas=True, lod_models=None, hide_head=True, hide_body=True,
     key = int(key_map["shinano_costume"], 16)
     model = ROOT / "work/shinano_dress/external_native_control.zdd"
     data = bytearray(model.read_bytes())
+    virt = int(model.with_suffix(".zdd.virt").read_text())
+    bind_offsets = None
+    if atlas and hide_head and restore_near_motion:
+        from shinano_motion import restore_motion
+        virt, bind_offsets = restore_motion(data, virt, ROOT / "exports/shinano")
     # Keep the measured material identifiers, including the coat's 3e4ccd12.
     def ptr(offset):
         return struct.unpack_from("<Q", data, offset)[0] - 0x50000000
@@ -256,10 +264,21 @@ def build(output, atlas=True, lod_models=None, hide_head=True, hide_body=True,
     group = ptr(drawable + 16)
     shaders = ptr(group + 16)
     for i in range(1, 5):
-        at = ptr(ptr(shaders + 8 * i) + 8) + 8
-        if struct.unpack_from("<I", data, at)[0] != 0x3E4CCCCD:
+        shader = ptr(shaders + 8 * i)
+        cb = ptr(ptr(shader + 8))
+        if struct.unpack_from("<I", data, cb)[0] != 0x3E4CCCCD:
             raise ValueError("Unexpected source shader constant")
-        struct.pack_into("<I", data, at, 0x3E4CCD10 + i)
+        struct.pack_into("<I", data, cb, 0x3E4CCD10 + i)
+        if i == 3 and atlas and hide_head:
+            # The wardrobe normal map has a bikini seam across the face UVs.
+            # Suppress that sample on the face draw, retaining the mesh normals.
+            table = ptr(shader + 32)
+            params = dict(struct.iter_unpack("<II", data[table + 8:table + 8 + 8 * data[table + 4]]))
+            if (struct.unpack_from("<I", data, shader)[0] != 0x7574B09B
+                    or params.get(0xF6712B81) != 0x404C03    # bumpiness: one float at +0x4c
+                    or struct.unpack_from("<f", data, cb + 0x4C)[0] != 1.0):
+                raise ValueError("Unexpected ped_standard face material")
+            struct.pack_into("<f", data, cb + 0x4C, 0.0)
     ref = read_entry(GAME / DRAWABLE)
     dest_key, dest_name = member(data)
     src_key, src_name = member(ref)
@@ -273,7 +292,7 @@ def build(output, atlas=True, lod_models=None, hide_head=True, hide_body=True,
         from shinano_atlas import make_atlas, mark_srgb, remap
         source_plan = json.loads(texture_plan().read_text(encoding="utf-8"))
         control = make_atlas(source_plan["png_dir"], output)
-        report = remap(data, int(model.with_suffix(".zdd.virt").read_text()), control)
+        report = remap(data, virt, control)
         (output / "uv_check.json").write_text(json.dumps(report, indent=2))
         plan = {"png_dir": str(output), "items": [
             {"name": "shinano_costume", "png": "Shinano_atlas.png", "donor": f"{key:016x}"},
@@ -287,13 +306,13 @@ def build(output, atlas=True, lod_models=None, hide_head=True, hide_body=True,
                                                       hide_skirt=hide_skirt, hide_shoes=hide_shoes,
                                                       flat_normal=flat_normal),
                ALBEDOS: register_albedo(key)}
-    sizes = {DRAWABLE.with_suffix(".zdd.virt"): model.with_suffix(".zdd.virt").read_bytes()}
+    sizes = {DRAWABLE.with_suffix(".zdd.virt"): str(virt).encode()}
     import lucia_head
     head_changes, head_sizes = {}, {}
     if hide_head:
         from shinano_outfit_fit import fit, smooth_forehead_normals
         lucia_head.fit_shinano_head(data, int(sizes[DRAWABLE.with_suffix(".zdd.virt")]))
-        fit(data, int(sizes[DRAWABLE.with_suffix(".zdd.virt")]))
+        fit(data, virt, bind_offsets, smooth_near_face=True)
         smooth_forehead_normals(data, int(sizes[DRAWABLE.with_suffix(".zdd.virt")]))
         head_changes, head_sizes = lucia_head.assets(ROOT, GAME, read_entry)
         changes.update(head_changes)
@@ -366,14 +385,16 @@ if __name__ == "__main__":
     ap.set_defaults(atlas=True)
     ap.add_argument("--lod-models", type=Path, help="Include reduced middle.zdd and low.zdd from zdd_builder")
     ap.add_argument("--keep-lucia-head", action="store_true", help="Leave the original player head visible")
-    ap.add_argument("--keep-lucia-body", action="store_true", help="Keep the original upper and lower body skin kits")
+    ap.add_argument("--keep-lucia-body", action="store_true", help="Keep the original upper, lower and first-person hand skin kits")
     ap.add_argument("--keep-lucia-skirt", action="store_true", help="Keep the original tube skirt visible")
     ap.add_argument("--keep-lucia-shoes", action="store_true", help="Keep the original flip-flops visible")
     ap.add_argument("--flat-normal", action="store_true", help="Diagnostic: use a flat normal map instead of the bikini normal")
+    ap.add_argument("--legacy-skin", action="store_true", help="Reproduce the previous near-LOD facial and hand binding")
     args = ap.parse_args()
     if args.check_inputs:
         try:
-            check_inputs(args.atlas, args.lod_models, not args.keep_lucia_head and args.atlas)
+            check_inputs(args.atlas, args.lod_models, not args.keep_lucia_head and args.atlas,
+                         not args.legacy_skin)
         except ValueError as error:
             ap.exit(1, f"{error}\n")
         ap.exit(0, "构建输入检查通过。\n")
@@ -382,4 +403,4 @@ if __name__ == "__main__":
     build(args.output.resolve(), args.atlas, args.lod_models,
           not args.keep_lucia_head and args.atlas, not args.keep_lucia_body and args.atlas,
           not args.keep_lucia_skirt and args.atlas, not args.keep_lucia_shoes and args.atlas,
-          args.flat_normal)
+          args.flat_normal, not args.legacy_skin)

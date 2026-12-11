@@ -387,6 +387,18 @@ def main():
     offset = Vector((0.0, -s_hips_y * scale, lucia_min_z - s_min_z * scale))
     print(f"Applying uniform scale={scale:.5f}, offset={[round(x,5) for x in offset]}")
 
+    # Save the posed source and target pivots in the same space as the baked mesh.
+    hand_pivots = {}
+    for bone in s_arm.pose.bones:
+        if not bone.name.startswith(("Hand.", "Lower_arm.", "Thumb ", "Index ", "Middle ", "Ring ", "Little ")):
+            continue
+        target = bone_map[bone.name]
+        source_head = (s_arm.matrix_world @ bone.head) * scale + offset
+        hand_pivots[target] = {
+            "source": [round(value, 7) for value in source_head],
+            "target": [round(value, 7) for value in lucia_bones[target]["head"]],
+        }
+
     for obj in s_meshes:
         bpy.ops.object.select_all(action="DESELECT")
         obj.select_set(True)
@@ -588,6 +600,9 @@ def main():
     }
     with open(OUT_JSON, "w", encoding="utf-8") as f:
         json.dump(report, f, indent=2, ensure_ascii=False)
+    with open(os.path.join(OUT_DIR, "hand_bind_pivots.json"), "w", encoding="utf-8") as f:
+        json.dump(hand_pivots, f, indent=2)
+        f.write("\n")
     print(f"Exported {OUT_GLB} ({os.path.getsize(OUT_GLB) // 1024} KB), meshes={len(final_meshes)}")
 
 

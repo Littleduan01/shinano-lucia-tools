@@ -11,8 +11,7 @@ def smooth(t):
     return t * t * (3 - 2 * t)
 
 
-def hide_inside_boot(data, iblob, material, rest, costume_u):
-    """Cull skin and tights below the boot opening, in the original bind pose."""
+def meshlet_triangles(data, iblob):
     count = struct.unpack_from("<H", data, iblob)[0]
     triangles, refs = struct.unpack_from("<II", data, iblob + 4)
     descriptors = np.frombuffer(data, "<u4", count * 4, iblob + 12).reshape(count, 4)
@@ -22,7 +21,12 @@ def hide_inside_boot(data, iblob, material, rest, costume_u):
     first = (descriptors[:, 1] & 65535).astype(np.int64)
     first[1:] += np.cumsum(np.diff(first) < 0) * 65536
     local = np.column_stack((words & 127, (words >> 7) & 127, (words >> 14) & 127))
-    vertices = remap[first[words >> 21, None] + local]
+    return words, remap[first[words >> 21, None] + local]
+
+
+def hide_inside_boot(data, iblob, material, rest, costume_u):
+    """Cull skin and tights below the boot opening, in the original bind pose."""
+    words, vertices = meshlet_triangles(data, iblob)
     center = rest[vertices].mean(axis=1)
     hidden = (center[:, 2] < -.909) | ((center[:, 1] < .020) & (center[:, 2] < -.850))
     if material == 2:
@@ -36,7 +40,7 @@ def hide_inside_boot(data, iblob, material, rest, costume_u):
     words[hidden] = meshlet | (vertex << 14) | (vertex << 7) | vertex
 
 
-def fit(data, virt):
+def fit(data, virt, bind_offsets=None, *, smooth_near_face=False):
     """Refit the existing face placement, coat panels and footwear in model space."""
     grid = Path(os.environ.get("SHINANO_WORKSPACE", Path(__file__).resolve().parents[1])) / "exports/shinano/garment_clearance.npz"
     with np.load(grid, allow_pickle=False) as archive:
@@ -80,6 +84,8 @@ def fit(data, virt):
             hide_inside_boot(data, iblob, material, pos, costume_u)
         if material in (3, 4):
             pos[:, 1] += .063  # Undo the original rigid face/hair fit.
+        if bind_offsets is not None and i in bind_offsets:
+            pos += bind_offsets[i]
         x, y, z = pos.copy().T
         neck = smooth((z - .345) / .158) * smooth((.23 - np.abs(x)) / .09)
         pos[:, 1] -= .039 * neck
@@ -118,6 +124,12 @@ def fit(data, virt):
         data[blob + 128:blob + 128 + 8 * n] = words.astype("<u8").tobytes()
         ib = ptr(ptr(geom + 64))
         iblob = virt + q(ib + 24) - 0x60000000
+        if smooth_near_face and material == 3:
+            _, face_triangles = meshlet_triangles(data, iblob)
+            fitted = np.column_stack((xq, yq, zq)) * step + lo
+            normal_offset = u32(ptr(vb + 64) + 16)
+            normals = np.frombuffer(data, "<u4", n, blob + normal_offset)
+            smooth_face_shell(fitted, normals, face_triangles)
         meshlets = struct.unpack_from("<H", data, iblob)[0]
         triangles, refs = struct.unpack_from("<II", data, iblob + 4)
         remap = np.frombuffer(data, "<u2", refs, iblob + 12 + 16 * meshlets + 4 * triangles)
@@ -178,6 +190,46 @@ def _encode_octa(n):
     ix = np.clip(np.rint((ox * 0.5 + 0.5) * 1023), 0, 1023).astype(np.uint32)
     iy = np.clip(np.rint((oy * 0.5 + 0.5) * 1023), 0, 1023).astype(np.uint32)
     return np.uint32(1 << 31) | np.uint32(512 << 20) | (iy << 10) | ix
+
+
+def smooth_face_shell(pos, normals, triangles):
+    # Identify the continuous head surface through welded positions; eyes, lashes,
+    # teeth and mouth cards are separate surfaces of the same draw.
+    coords, weld = np.unique(pos, axis=0, return_inverse=True)
+    weld = weld.ravel()
+    triangles = weld[triangles]
+    neighbors = [set() for _ in coords]
+    for a, b, c in triangles:
+        neighbors[a].update((b, c))
+        neighbors[b].update((a, c))
+        neighbors[c].update((a, b))
+    # The crown and jaw are part of the same skin shell on the source mesh.
+    crown = int(np.argmax(coords[:, 2]))
+    shell = np.zeros(len(coords), dtype=bool)
+    queue = [crown]
+    shell[crown] = True
+    while queue:
+        for v in neighbors[queue.pop()]:
+            if not shell[v]:
+                shell[v] = True
+                queue.append(v)
+    skin = shell[weld]
+    if skin.sum() != 2574:
+        raise ValueError(f"Unexpected near-LOD face shell ({skin.sum()} vertices)")
+    tri = triangles[shell[triangles[:, 0]]]
+    corners = coords[tri]
+    cross = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    units = cross / np.maximum(np.linalg.norm(cross, axis=1)[:, None], 1e-20)
+    accum = np.zeros_like(coords)
+    for i in range(3):
+        x = corners[:, (i + 1) % 3] - corners[:, i]
+        y = corners[:, (i + 2) % 3] - corners[:, i]
+        angle = np.arctan2(np.linalg.norm(np.cross(x, y), axis=1), np.sum(x * y, axis=1))
+        np.add.at(accum, tri[:, i], angle[:, None] * units)
+    vectors = accum[weld[skin]]
+    if np.any(np.linalg.norm(vectors, axis=1) < 1e-10):
+        raise ValueError("Degenerate face vertex")
+    normals[skin] = _encode_octa(vectors)
 
 
 def smooth_forehead_normals(data, virt, top_z=.45, face_y=-.05):
