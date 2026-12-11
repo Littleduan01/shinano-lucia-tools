@@ -2,6 +2,7 @@
 *
 !/.gitignore
 !/README.md
+!/requirements.txt
 !/builder/
 !/builder/Cargo.toml
 !/builder/Cargo.lock
@@ -13,6 +14,7 @@
 !/docs/*.md
 !/examples/
 !/examples/ttpf_plan.json
+!/examples/lucia_eye_entries.json
 !/patches/
 !/patches/vicerpf-resource-layout.patch
 !/patches/LICENSE-vicerpf.txt

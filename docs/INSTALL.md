@@ -4,15 +4,21 @@
 
 ## 编译工具
 
-需要 Git、Rust 的 Windows MSVC 工具链及 Visual Studio C++ Build Tools、Python 3 和 pip。Blender 仅在重新适配模型或生成实验 LOD 时使用。
+| 阶段 | 需要准备的工具 |
+| --- | --- |
+| 编译两个命令行工具 | Git、Rust stable 的 Windows x64 MSVC 工具链（含 Cargo）、Visual Studio C++ Build Tools 的 MSVC 链接器和 Windows SDK。已有对应可执行文件时可直接配置下方两个 EXE 路径 |
+| 生成初始贴图库 | 64 位 Python 3.12（本地验证版本为 3.12.14）、本项目的 `zdd_builder.exe` |
+| 完整打包 | 同一 Python 环境、[固定版本的 NumPy 和 Pillow](../requirements.txt)、`zdd_builder.exe`、应用下方补丁的 `vicerpf.exe` |
+| 从 FBX 重新绑骨 | Blender、FBX 导入和 glTF 导出功能，以及 Blender 自带的 `bpy` 和 `mathutils` |
+| 安装到游戏 | 与资源布局匹配的游戏版本、已能启动该游戏并支持 `mods/rpf` 的加载器 |
 
 ```powershell
 git clone https://github.com/Littleduan01/shinano-lucia-tools.git
 Set-Location shinano-lucia-tools
 $repo = (Get-Location).Path
-python -m venv .venv
+py -3.12 -m venv .venv
 $python = Join-Path $repo '.venv/Scripts/python.exe'
-& $python -m pip install numpy Pillow
+& $python -m pip install -r requirements.txt
 cargo build --release --locked --manifest-path builder/Cargo.toml
 ```
 
@@ -34,13 +40,17 @@ cargo build --release --locked --manifest-path tools/vicerpf/Cargo.toml --bin vi
 | 工作区中的位置 | 内容及来源 |
 | --- | --- |
 | `work/shinano_dress/external_native_control.zdd` 及 `.zdd.virt` | 已用本地模型和原版材质模板准备的近景 drawable 与虚拟块大小。需要处于图集重映射之前的阶段 |
-| `work/ttpf_plan.json` | 复制本仓库的 [示例](../examples/ttpf_plan.json)，把 `png_dir` 改为四张原尺寸 PNG 的绝对目录。文件名分别为 `Shinano_body.png`、`Shinano_costume.png`、`Shinano_face.png` 和 `Shinano_hair.png` |
+| `work/ttpf_out/ttpf_plan.json` | 下方命令按模型目录从[贴图计划](../examples/ttpf_plan.json)生成。原材料为 `PNG/Shinano_{body,costume,face,hair}.png` 四张原尺寸贴图。已有工作区仍可使用 `work/ttpf_plan.json` |
 | `work/ttpf_out/peds_loose_inplace.ttpf` 及 `.ttpf.map.json` | 用自己的**原版**贴图库及上述计划生成；命令见下方 |
-| `work/fr1_all_lods.json` | 本地资源索引，包含原版玩家眼、眉、睫毛的路径、名称与虚拟块大小 |
+| `work/fr1_all_lods.json`（可选） | 缺省使用仓库内[当前游戏版本的七条眼眉资源记录](../examples/lucia_eye_entries.json)，原始网格仍从本机游戏读取 |
 | `exports/shinano/garment_clearance.npz` | 从本地模型和原版裙摆测得的贴合数据，含 `ease`、`clearance` 两个 49×100 数组 |
 | `work/shinano_mod_loose/packs.rpf/` | 已准备的松散覆盖资源树，保留各条目的相对路径及 `.virt`。完整构建会沿用这套树里的其他独立替换 |
 
-此版本可以从已准备的工作区重建最终包。只有游戏、模型和贴图的新用户仍需自行准备表中的 drawable、索引、贴合数据和松散树。目前没有把这些前置过程串成一个从原始素材开始的一键命令。
+首次克隆可生成初始贴图库并使用内置眼眉索引。要从玩家原始素材完整重建，还缺以下制作步骤：
+
+1. 从支持版本的本机游戏取得 Lucia 参考骨架 `exports/lucia/lucia.glb` 和构建器所读的两个模板 `work/zdd_inspect/{663d66951664c244,8edb7a29d80ded8d}.zdd`。
+2. 将适配后的几何和原版材质模板合成为 `external_native_control.zdd` 并输出对应的 `.virt`。当前构建器能写 ZDD，正式近景输入还经过手工材质合成。
+3. 按目标版本重现衣摆贴合参数和松散覆盖树中的独立替换。空目录会漏掉这些替换。复建时应以选定版本的资源清单和回读结果核对。
 
 ```powershell
 $env:SHINANO_WORKSPACE = 'D:/ModWork'
@@ -49,20 +59,21 @@ $env:VICERPF_EXE = Join-Path $repo 'tools/vicerpf/target/release/vicerpf.exe'
 $env:ZDD_BUILDER_EXE = Join-Path $repo 'builder/target/release/zdd_builder.exe'
 ```
 
-若还需要生成上表的初始贴图库，请从单独保留的原版副本读取，输出到工作区。已有此中间库时可跳过。
+首次生成初始贴图库时，请提供模型根目录和已验证版本的原版贴图库副本。脚本核对原版 SHA-256，生成计划、贴图库和键映射，通过构建器的回读后一起写入新的 `work/ttpf_out`。已有这组输入的工作区可以直接检查依赖。
 
 ```powershell
-$work = $env:SHINANO_WORKSPACE
-New-Item -ItemType Directory -Force "$work/work/ttpf_out" | Out-Null
-& $env:ZDD_BUILDER_EXE --ttpf-put 'D:/OriginalBackup/peds_loose.ttpf' "$work/work/ttpf_out/peds_loose_inplace.ttpf" "$work/work/ttpf_plan.json"
+& $python scripts/prepare_textures.py --model-dir 'D:/Models/Shinano' --original-ttpf 'D:/OriginalBackup/peds_loose.ttpf'
+if ($LASTEXITCODE -ne 0) { throw '初始贴图库准备失败' }
 ```
 
-需要重新绑骨时，另行准备 `$env:SHINANO_WORKSPACE/exports/lucia/lucia.glb` 作为骨架参考，将 `SHINANO_ASSETS` 指向含 `FBX/Shinano.fbx`、`PNG/` 的模型目录，再运行 `blender -b -P scripts/adapt_shinano.py`。输出为 `exports/shinano/shinano_rigged.glb`；该 GLB 到最终打包输入之间还包含上述材质准备步骤。
+需要重新绑骨时，准备 `exports/lucia/lucia.glb` 作为骨架参考，将 `SHINANO_ASSETS` 指向模型根目录。此步骤使用 `FBX/Shinano.fbx`、上述四张颜色贴图、`PNG/Shinano_costume_normal.png` 和 `PNG/Shinano_hair_normal.png`。运行 `blender -b -P scripts/adapt_shinano.py` 生成 `exports/shinano/shinano_rigged.glb`，再进行上述近景材质合成。
 
 ## 生成安装文件
 
 ```powershell
 $out = 'D:/ModBuild/shinano-release'
+& $python scripts/build_single_coat.py --check-inputs
+if ($LASTEXITCODE -ne 0) { throw '请先补齐报告中的依赖与输入' }
 & $python scripts/build_single_coat.py $out
 if ($LASTEXITCODE -ne 0) { throw '构建失败，请先检查上方报告的输入文件。' }
 Get-FileHash -Algorithm SHA256 "$out/packs.rpf", "$out/peds_loose.ttpf"

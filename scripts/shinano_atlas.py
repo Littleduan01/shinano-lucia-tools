@@ -2,9 +2,6 @@
 from pathlib import Path
 import struct
 
-from PIL import Image
-
-
 SIZE = 1024
 TILE = SIZE // 2
 GUTTER = 8
@@ -42,6 +39,8 @@ def origin(material):
 
 
 def make_atlas(png_dir, output):
+    from PIL import Image
+
     image = Image.new("RGBA", (SIZE, SIZE))
     control = Image.new("RGB", image.size)
     for material, name in enumerate(PARTS):

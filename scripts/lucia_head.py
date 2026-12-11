@@ -110,7 +110,12 @@ def assets(root, game, read_entry):
     import json
     changes = identity_deltas(game, read_entry)
     sizes = {Path(str(rel) + ".virt"): b"240" for rel in changes}
-    manifest = json.loads((root / "work/fr1_all_lods.json").read_text())
+    index = root / "work/fr1_all_lods.json"
+    if index.is_file():
+        manifest = json.loads(index.read_text(encoding="utf-8"))
+    else:
+        index = Path(__file__).resolve().parents[1] / "examples/lucia_eye_entries.json"
+        manifest = json.loads(index.read_text(encoding="utf-8"))
     names = {"player_story000_00_" + suffix for suffix in (
         "head_fr1_lat_000_m_eyes", "head_fr1_lat_000_m_eyecap",
         "browsangle_fr1_000_medium_n_full", "lashesnatural_fr1_000_full")}

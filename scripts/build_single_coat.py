@@ -185,22 +185,55 @@ def member(data):
     return pointer(32), pointer(pointer(pointer(48)) + 168)
 
 
-def build(output, atlas=True, lod_models=None, hide_head=True, hide_body=True,
-          hide_skirt=True, hide_shoes=True):
+def texture_plan():
+    prepared = ROOT / "work/ttpf_out/ttpf_plan.json"
+    return prepared if prepared.is_file() else ROOT / "work/ttpf_plan.json"
+
+
+def texture_store():
+    return Path(os.environ.get("SHINANO_TTPF_SRC", ROOT / "work/ttpf_out/peds_loose_inplace.ttpf"))
+
+
+def check_inputs(atlas, lod_models, hide_head):
     required = [GAME / "game_scarlett_master.exe", GAME / "packs.rpf", VICERPF,
                 ROOT / "work/ttpf_out/peds_loose_inplace.ttpf.map.json",
                 ROOT / "work/shinano_dress/external_native_control.zdd",
                 ROOT / "work/shinano_dress/external_native_control.zdd.virt"]
-    if not (ROOT / "work/shinano_mod_loose/packs.rpf").is_dir():
-        raise FileNotFoundError("Missing local loose resource tree. See docs/INSTALL.md")
+    problems = []
+    loose = ROOT / "work/shinano_mod_loose/packs.rpf"
+    if not any(path.is_file() and path.suffix != ".virt" for path in loose.rglob("*")):
+        problems.append(f"缺少已准备的松散资源树：{loose}")
     if atlas:
-        required.extend([BUILDER, ROOT / "work/ttpf_plan.json",
-                         ROOT / "work/ttpf_out/peds_loose_inplace.ttpf"])
+        plan = texture_plan()
+        required.extend([BUILDER, plan, texture_store()])
+        try:
+            from PIL import Image
+        except ImportError as error:
+            problems.append(f"{error}（安装 requirements.txt）")
+        if plan.is_file():
+            try:
+                from shinano_atlas import PARTS
+                png_dir = Path(json.loads(plan.read_text(encoding="utf-8"))["png_dir"])
+                required.extend(png_dir / f"Shinano_{part}.png" for part in PARTS)
+            except (ValueError, TypeError, KeyError, OSError) as error:
+                problems.append(f"{plan}: {error}")
     if hide_head:
-        required.extend([ROOT / "work/fr1_all_lods.json", ROOT / "exports/shinano/garment_clearance.npz"])
-    missing = [str(path) for path in required if not path.is_file()]
-    if missing:
-        raise FileNotFoundError("Missing local build inputs (see docs/INSTALL.md):\n" + "\n".join(missing))
+        required.append(ROOT / "exports/shinano/garment_clearance.npz")
+        try:
+            import numpy
+        except ImportError as error:
+            problems.append(f"{error}（安装 requirements.txt）")
+    if lod_models is not None:
+        for level in ("middle", "low"):
+            required.extend([lod_models / f"{level}.zdd", lod_models / f"{level}.zdd.virt"])
+    problems.extend(str(path) for path in required if not path.is_file())
+    if problems:
+        raise ValueError("构建输入检查失败，见 docs/INSTALL.md：\n" + "\n".join(problems))
+
+
+def build(output, atlas=True, lod_models=None, hide_head=True, hide_body=True,
+          hide_skirt=True, hide_shoes=True):
+    check_inputs(atlas, lod_models, hide_head)
     if output.exists() and any(output.iterdir()):
         raise FileExistsError(f"Choose an empty output directory: {output}")
     output.mkdir(parents=True, exist_ok=True)
@@ -233,7 +266,7 @@ def build(output, atlas=True, lod_models=None, hide_head=True, hide_body=True,
     data[dest_name:dest_name + old_length] = name.ljust(old_length, b"\0")
     if atlas:
         from shinano_atlas import make_atlas, mark_srgb, remap
-        source_plan = json.loads((ROOT / "work/ttpf_plan.json").read_text())
+        source_plan = json.loads(texture_plan().read_text(encoding="utf-8"))
         control = make_atlas(source_plan["png_dir"], output)
         report = remap(data, int(model.with_suffix(".zdd.virt").read_text()), control)
         (output / "uv_check.json").write_text(json.dumps(report, indent=2))
@@ -242,9 +275,7 @@ def build(output, atlas=True, lod_models=None, hide_head=True, hide_body=True,
         ]}
         plan_path = output / "atlas_plan.json"
         plan_path.write_text(json.dumps(plan, indent=2))
-        source_store = Path(os.environ.get("SHINANO_TTPF_SRC",
-                                           ROOT / "work/ttpf_out/peds_loose_inplace.ttpf"))
-        subprocess.run([BUILDER, "--ttpf-put", source_store,
+        subprocess.run([BUILDER, "--ttpf-put", texture_store(),
                         output / "peds_loose.ttpf", plan_path], check=True)
         mark_srgb(output / "peds_loose.ttpf", key)
     changes = {DRAWABLE: data, CATALOG: patch_wardrobe(key, painted=atlas, hide_body=hide_body,
@@ -316,7 +347,8 @@ def build(output, atlas=True, lod_models=None, hide_head=True, hide_body=True,
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("output", type=Path)
+    ap.add_argument("output", type=Path, nargs="?")
+    ap.add_argument("--check-inputs", action="store_true", help="检查当前模式的依赖和文件，不生成安装包")
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--atlas", dest="atlas", action="store_true", help="Build the four-part diffuse atlas (default)")
     mode.add_argument("--coat-only", dest="atlas", action="store_false", help="Rebuild the previous coat-only version")
@@ -327,6 +359,14 @@ if __name__ == "__main__":
     ap.add_argument("--keep-lucia-skirt", action="store_true", help="Keep the original tube skirt visible")
     ap.add_argument("--keep-lucia-shoes", action="store_true", help="Keep the original flip-flops visible")
     args = ap.parse_args()
+    if args.check_inputs:
+        try:
+            check_inputs(args.atlas, args.lod_models, not args.keep_lucia_head and args.atlas)
+        except ValueError as error:
+            ap.exit(1, f"{error}\n")
+        ap.exit(0, "构建输入检查通过。\n")
+    if args.output is None:
+        ap.error("请提供输出目录，或使用 --check-inputs")
     build(args.output.resolve(), args.atlas, args.lod_models,
           not args.keep_lucia_head and args.atlas, not args.keep_lucia_body and args.atlas,
           not args.keep_lucia_skirt and args.atlas, not args.keep_lucia_shoes and args.atlas)
