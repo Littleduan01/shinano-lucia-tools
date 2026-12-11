@@ -170,7 +170,7 @@ def install(args, home, journal):
             run([sys.executable, REPO / "scripts/build_single_coat.py", output], env=env, check=True)
         progress("安装到游戏并记录备份")
         deploy(journal, [(output / "packs.rpf", rpf), (output / "peds_loose.ttpf", tex)])
-    print("安装完成。请从所选运行器启动游戏。已验证旅馆近景的 Lucia 比基尼上衣 002 small；游戏内切到对应穿搭后查看。")
+    print("安装完成。请从所选运行器启动游戏，Lucia 会自动穿上信浓造型。")
 
 
 def main():

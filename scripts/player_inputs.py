@@ -166,6 +166,12 @@ def build_inputs(work, game, assets, original, blender, tools, progress, run=sub
     virt = int(out.with_suffix(".zdd.virt").read_text())
     collapse_inner(data, virt)
     match_released_skin(data, virt)
+    # Blender 5.3 can round the same costume seam tangent two ways. The
+    # alternate whole-file hash differs only in byte 2 of the packed tangent
+    # for geometry 2 vertex 17202 and geometry 4 vertex 1334.
+    if hashlib.sha256(data).hexdigest() == "81cad84d1eedf9c8af36789a6c538c69af44359a8ae755837180037db5b6d0cf":
+        for offset in (0x294CEA, 0x5A64EA):
+            data[offset] = 0x4C
     if hashlib.sha256(data).hexdigest() != "d77930085b0eba1155775e06503ccd657e1df57d100d75737635e8c23f01b92c":
         raise ValueError("生成的近景模型与适配版本不一致，请检查 FBX 和 Blender 版本。")
     out.write_bytes(data)

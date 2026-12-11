@@ -107,8 +107,11 @@ def hide_lucia_shoes(data):
 
 
 def patch_wardrobe(key, painted=False, hide_body=False, hide_skirt=False, hide_shoes=False,
-                   flat_normal=False):
+                   flat_normal=False, auto_outfit=False):
     data = bytearray(read_entry(GAME / CATALOG))
+    if auto_outfit:
+        from lucia_outfit import select_shinano_outfit
+        select_shinano_outfit(data)
     # Only the three states of kit 8d4439dd, with its own normal and material.
     # The original normal map belongs to the bikini UV layout; after the atlas
     # remap it samples unrelated pixels, so the flat normal is the diagnostic
@@ -240,7 +243,7 @@ def check_inputs(atlas, lod_models, hide_head, restore_near_motion=True):
 
 
 def build(output, atlas=True, lod_models=None, hide_head=True, hide_body=True,
-          hide_skirt=True, hide_shoes=True, flat_normal=False, restore_near_motion=True):
+          hide_skirt=True, hide_shoes=True, flat_normal=False, restore_near_motion=True, auto_outfit=True):
     check_inputs(atlas, lod_models, hide_head, restore_near_motion)
     if output.exists() and any(output.iterdir()):
         raise FileExistsError(f"Choose an empty output directory: {output}")
@@ -304,7 +307,7 @@ def build(output, atlas=True, lod_models=None, hide_head=True, hide_body=True,
         mark_srgb(output / "peds_loose.ttpf", key)
     changes = {DRAWABLE: data, CATALOG: patch_wardrobe(key, painted=atlas, hide_body=hide_body,
                                                       hide_skirt=hide_skirt, hide_shoes=hide_shoes,
-                                                      flat_normal=flat_normal),
+                                                      flat_normal=flat_normal, auto_outfit=atlas and auto_outfit),
                ALBEDOS: register_albedo(key)}
     sizes = {DRAWABLE.with_suffix(".zdd.virt"): str(virt).encode()}
     import lucia_head
@@ -390,6 +393,7 @@ if __name__ == "__main__":
     ap.add_argument("--keep-lucia-shoes", action="store_true", help="Keep the original flip-flops visible")
     ap.add_argument("--flat-normal", action="store_true", help="Diagnostic: use a flat normal map instead of the bikini normal")
     ap.add_argument("--legacy-skin", action="store_true", help="Reproduce the previous near-LOD facial and hand binding")
+    ap.add_argument("--manual-outfit", action="store_true", help="Reproduce the earlier manual-outfit version")
     args = ap.parse_args()
     if args.check_inputs:
         try:
@@ -403,4 +407,4 @@ if __name__ == "__main__":
     build(args.output.resolve(), args.atlas, args.lod_models,
           not args.keep_lucia_head and args.atlas, not args.keep_lucia_body and args.atlas,
           not args.keep_lucia_skirt and args.atlas, not args.keep_lucia_shoes and args.atlas,
-          args.flat_normal, not args.legacy_skin)
+          args.flat_normal, not args.legacy_skin, not args.manual_outfit)
