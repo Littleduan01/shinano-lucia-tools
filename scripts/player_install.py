@@ -14,7 +14,7 @@ import uuid
 REPO = Path(__file__).resolve().parents[1]
 TOOLS = REPO / "tools"
 PHASE = "启动"
-VERSION = "v0.1.0-rc.2"
+VERSION = "v0.1.0-rc.3"
 RPF_LOADER_DLL = "darner_rpf_mods.dll"
 
 

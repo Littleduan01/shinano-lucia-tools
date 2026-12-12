@@ -5,7 +5,7 @@
 **运行器兼容性。** Windows x64 LarpCity 使用工具包内的覆盖加载 DLL。官方 v1.3.0 和 v1.3.1-rc.4 的 Windows NVIDIA 版已确认读取 `packs.rpf` 覆盖包，v1.3.1-rc.4 已在剧情过场确认 Lucia 自动换成信浓。Darner 沿用已经配置的 RPF 覆盖功能，已验证新档序章的警员搜身过场和旅馆近景。Vodka v0.5.5 搭配旧版 `darner_rpf_mods.dll` 在读取重建的覆盖包后退出。
 
 1. 从同一 Release 下载 `Install-Shinano.cmd`，退出游戏及运行器，双击启动器。选择 **1 安装**。按需选择 HTTP 代理和 GitHub 镜像。代理只用于本次下载。镜像前缀后会拼接完整 GitHub URL。
-2. 启动器校验并解压同版本的源码、Python 和构建工具。系统中已有 Blender 5.3.0 时会尝试使用，首次缺少时从 Blender 官网下载并校验便携版。离线安装可将同版 `shinano-tools-v0.1.0-rc.2.zip` 和官方 `blender-5.3.0-windows-x64.zip` 放在启动器旁。
+2. 启动器校验并解压同版本的源码、Python 和构建工具。系统中已有 Blender 5.3.0 时会尝试使用，首次缺少时从 Blender 官网下载并校验便携版。离线安装可将同版 `shinano-tools-v0.1.0-rc.3.zip` 和官方 `blender-5.3.0-windows-x64.zip` 放在启动器旁。
 3. 按提示拖入游戏根目录、运行器目录和模型根目录。LarpCity 选择含 `bin/larp.exe` 的 `Larp` 文件夹，工具会安装覆盖 DLL 和资源包。Darner 可指定已配置的 RPF 覆盖目录。如果游戏已装其他贴图 Mod，另外指定自己保留的原版 `peds_loose.ttpf`。查看目标路径后按回车确认。
 4. 等待窗口出现“安装完成”。源码在本机工具目录，模型、纹理、骨架、游戏原包均来自玩家本地。最后将同次构建的覆盖包和贴图库装到对应位置。已有同名覆盖包的其他 Mod 在安装期间停用。
 5. 用所选运行器启动游戏。游戏读取 Lucia 的衣柜造型时会自动穿上信浓。新档序章警员搜身过场已验证会触发换装，本版同时移除了这套穿搭附带的原版太阳镜。
@@ -36,4 +36,4 @@
 py -3.12 release/make_release.py --sixng D:/src/SixNG --vicerpf D:/src/vicerpf --cache D:/build/shinano --out D:/release/shinano
 ```
 
-将输出的 CMD 和 ZIP 一同附在 `v0.1.0-rc.2` 标签的 GitHub Release。重新制作 ZIP 后同时替换与其 SHA-256 配对的 CMD。维护者可用 `py -3.12 release/test_install.py` 在临时目录测试还原逻辑。
+将输出的 CMD 和 ZIP 一同附在 `v0.1.0-rc.3` 标签的 GitHub Release。重新制作 ZIP 后同时替换与其 SHA-256 配对的 CMD。维护者可用 `py -3.12 release/test_install.py` 在临时目录测试还原逻辑。

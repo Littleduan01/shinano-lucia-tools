@@ -90,19 +90,7 @@ def fit(data, virt, bind_offsets=None, *, smooth_near_face=False):
         neck = smooth((z - .345) / .158) * smooth((.23 - np.abs(x)) / .09)
         pos[:, 1] -= .039 * neck
         pos[:, 2] -= .010 * neck
-        if material in (1, 2):
-            foot = smooth((-.78 - z) / .13)
-            side = np.sign(x)
-            pos[:, 0] += foot * (.013 * side + .22 * (x - side * .145))
-            pos[:, 1] += foot * (-.020 + .09 * (y + .015))
-            pos[:, 2] += foot * .032 * smooth((z + 1.06) / .035)
         if material == 2:
-            # The original flip-flop strap rises through the center of the
-            # leather vamp. Give the upper clearance while pinning the sole
-            # and tapering the adjustment to zero before the boot collar.
-            vamp = (smooth((z + 1.047) / .038) * smooth((.068 - y) / .060)
-                    * smooth((-.800 - z) / .075) * (costume_u < .85))
-            pos[:, 2] += .048 * vamp
             angle = (np.arctan2(y + .015, x) + np.pi) * 100 / (2 * np.pi)
             a = np.rint(angle).astype(int) % 100
             h = np.clip(np.rint((z + .235) / .008).astype(int), 0, 48)

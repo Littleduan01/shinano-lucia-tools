@@ -84,24 +84,30 @@ def hide_lucia_skirt(data):
 
 
 def hide_lucia_shoes(data):
-    """Point the original flip-flops at the hidden-poly drawable.
+    """Hide the original flip-flops and Lucia's separate toenail mesh.
 
     The feet mesh is hidden with the lower body kit already; the flip-flops are
     a separate shoe drawable and still poke through Shinano's boots when crouching.
     """
-    shoes = 0x2084E181FF70873B
     hidden_poly = 0x1A49A1C5BB7DA0A2
-    needle = struct.pack("<Q", shoes)
+    toenails = 0x89C2D3DC53C0CAA4
+    # The saved nail colour can override the default inherited from 3caedf7a.
+    # Match Lucia's two albedos to preserve the other kit using the same mesh.
+    states = (
+        ("flip-flop", struct.pack("<Q", 0x2084E181FF70873B), 3),
+        ("default toenail", struct.pack("<QQ", toenails, 0x98F0655F16B2064C), 1),
+        ("tinted toenail", struct.pack("<QQ", toenails, 0x63B78433E17F9AF5), 3),
+    )
     hits = []
-    start = 0
-    while True:
-        at = data.find(needle, start)
-        if at < 0:
-            break
-        hits.append(at)
-        start = at + 1
-    if len(hits) != 3:
-        raise ValueError(f"Expected 3 flip-flop states, found {len(hits)}")
+    for name, needle, expected in states:
+        count = data.count(needle)
+        if count != expected:
+            raise ValueError(f"Expected {expected} {name} states, found {count}")
+        start = 0
+        for _ in range(count):
+            at = data.index(needle, start)
+            hits.append(at)
+            start = at + len(needle)
     for at in hits:
         struct.pack_into("<Q", data, at, hidden_poly)
 
