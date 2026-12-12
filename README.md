@@ -4,7 +4,9 @@
 
 **Windows 玩家入口**为 `Install-Shinano.cmd`。双击后按提示选择游戏目录、LarpCity 或 Darner 目录和已解压的信浓模型。工具在本机生成资源，为 LarpCity 安装 RPF 加载 DLL。再次双击选择卸载，会恢复安装前的文件。[玩家安装、卸载和问题诊断](docs/PLAYER.md)
 
-已有工作区也可以继续运行 `scripts/build_single_coat.py --check-inputs` 和原有构建命令。[手动构建指南](docs/INSTALL.md)
+**RC4 默认启用近景物理。** 猫耳、尾巴、胸前两条短丝带、背后两条长挂带和三层裙摆使用游戏原生布料系统。挂带从肩扣下方开始活动，裙摆共用一张环形模拟网格。[物理构建与测试范围](docs/physics.md)
+
+已有工作区可用 `scripts/build_single_coat.py --physics --check-inputs` 检查物理构建输入。省略 `--physics` 仍可复建静态服饰。[手动构建指南](docs/INSTALL.md)
 
 ## 已验证的效果
 
@@ -26,6 +28,7 @@
 | --- | --- |
 | [build_single_coat.py](scripts/build_single_coat.py) | 构建入口。更新服装与颜色贴图目录、隐藏原版裹裙和人字拖、打包并回读核对关键条目 |
 | [adapt_shinano.py](scripts/adapt_shinano.py) | 在 Blender 中调整比例、重映射骨骼与权重、导出 GLB |
+| [secondary_motion](scripts/secondary_motion) | 重建布料网格及顶点绑定，校验双侧挂带、裙摆分层和两级模拟数据 |
 | [builder](builder/src/main.rs) | 将准备好的 GLB 转换为 ZDD，生成 meshlet；读写外部 TTPF 贴图库 |
 | [shinano_atlas.py](scripts/shinano_atlas.py) | 构建四区图集，重写两套 UV 并核对采样区域 |
 | [lucia_head.py](scripts/lucia_head.py) | 处理 Lucia 的四级专属脸型以及眼、眉和睫毛 |

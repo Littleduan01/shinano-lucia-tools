@@ -209,12 +209,21 @@ def texture_store():
     return Path(os.environ.get("SHINANO_TTPF_SRC", ROOT / "work/ttpf_out/peds_loose_inplace.ttpf"))
 
 
-def check_inputs(atlas, lod_models, hide_head, restore_near_motion=True):
+def check_inputs(atlas, lod_models, hide_head, restore_near_motion=True, physics=False):
     required = [GAME / "game_scarlett_master.exe", GAME / "packs.rpf", VICERPF,
                 ROOT / "work/ttpf_out/peds_loose_inplace.ttpf.map.json",
                 ROOT / "work/shinano_dress/external_native_control.zdd",
                 ROOT / "work/shinano_dress/external_native_control.zdd.virt"]
     problems = []
+    if physics:
+        if not (atlas and hide_head and restore_near_motion) or lod_models is not None:
+            problems.append("--physics 需要默认近景图集、头部与手脸绑定，不能与 --lod-models 同用")
+        required.extend(ROOT / "exports/shinano" / name for name in (
+            "accessories.json", "garment.json", "shinano_adapt_report.json"))
+        try:
+            import secondary_motion
+        except ImportError as error:
+            problems.append(f"{error}（安装 requirements.txt）")
     loose = ROOT / "work/shinano_mod_loose/packs.rpf"
     if not any(path.is_file() and path.suffix != ".virt" for path in loose.rglob("*")):
         problems.append(f"缺少已准备的松散资源树：{loose}")
@@ -249,8 +258,9 @@ def check_inputs(atlas, lod_models, hide_head, restore_near_motion=True):
 
 
 def build(output, atlas=True, lod_models=None, hide_head=True, hide_body=True,
-          hide_skirt=True, hide_shoes=True, flat_normal=False, restore_near_motion=True, auto_outfit=True):
-    check_inputs(atlas, lod_models, hide_head, restore_near_motion)
+          hide_skirt=True, hide_shoes=True, flat_normal=False, restore_near_motion=True, auto_outfit=True,
+          physics=False):
+    check_inputs(atlas, lod_models, hide_head, restore_near_motion, physics)
     if output.exists() and any(output.iterdir()):
         raise FileExistsError(f"Choose an empty output directory: {output}")
     output.mkdir(parents=True, exist_ok=True)
@@ -330,6 +340,16 @@ def build(output, atlas=True, lod_models=None, hide_head=True, hide_body=True,
         from shinano_hair_batch import repair_hair_batches
         repair_hair_batches(data, int(sizes[DRAWABLE.with_suffix(".zdd.virt")]),
                             ROOT / "exports/shinano/shinano_rigged.glb")
+    if physics:
+        import secondary_motion as motion
+        model, page, cloth, report = motion.build(
+            data, virt, ROOT / "exports/shinano",
+            read_entry(GAME / motion.CLOTH), read_entry(GAME / motion.REF))
+        changes.update({DRAWABLE: model, motion.CLOTH: cloth})
+        sizes[DRAWABLE.with_suffix(".zdd.virt")] = str(page).encode()
+        sizes[motion.CLOTH.with_suffix(".virt")] = str(len(cloth)).encode()
+        print("Secondary motion:", json.dumps(report), flush=True)
+        (output / "physics.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     if lod_models is not None:
         if not atlas:
             raise ValueError("Reduced atlas LODs require --atlas")
@@ -400,11 +420,12 @@ if __name__ == "__main__":
     ap.add_argument("--flat-normal", action="store_true", help="Diagnostic: use a flat normal map instead of the bikini normal")
     ap.add_argument("--legacy-skin", action="store_true", help="Reproduce the previous near-LOD facial and hand binding")
     ap.add_argument("--manual-outfit", action="store_true", help="Reproduce the earlier manual-outfit version")
+    ap.add_argument("--physics", action="store_true", help="Build native near-LOD physics (enabled by the player installer)")
     args = ap.parse_args()
     if args.check_inputs:
         try:
             check_inputs(args.atlas, args.lod_models, not args.keep_lucia_head and args.atlas,
-                         not args.legacy_skin)
+                         not args.legacy_skin, args.physics)
         except ValueError as error:
             ap.exit(1, f"{error}\n")
         ap.exit(0, "构建输入检查通过。\n")
@@ -413,4 +434,4 @@ if __name__ == "__main__":
     build(args.output.resolve(), args.atlas, args.lod_models,
           not args.keep_lucia_head and args.atlas, not args.keep_lucia_body and args.atlas,
           not args.keep_lucia_skirt and args.atlas, not args.keep_lucia_shoes and args.atlas,
-          args.flat_normal, not args.legacy_skin, not args.manual_outfit)
+          args.flat_normal, not args.legacy_skin, not args.manual_outfit, args.physics)

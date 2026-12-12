@@ -2,8 +2,12 @@ import bpy
 import mathutils
 import json
 import os
+import sys
 from pathlib import Path
 from mathutils import Vector, Matrix, Quaternion
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import shinano_physics_source
 
 WORKSPACE = Path(os.environ.get("SHINANO_WORKSPACE", Path(__file__).resolve().parents[1]))
 ASSETS = Path(os.environ.get("SHINANO_ASSETS", WORKSPACE / "assets/Shinano"))
@@ -318,6 +322,7 @@ def main():
 
     clear_scene()
     bpy.ops.import_scene.fbx(filepath=SHINANO_FBX)
+    components = shinano_physics_source.accessories(bpy.data.objects)
     s_arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
     s_meshes = [o for o in bpy.data.objects if o.type == "MESH"]
 
@@ -370,6 +375,8 @@ def main():
         for mod in list(obj.modifiers):
             if mod.type == "ARMATURE":
                 bpy.ops.object.modifier_apply(modifier=mod.name)
+
+    shinano_physics_source.write_inputs(OUT_DIR, bpy.data.objects, components)
 
     # Step 4: Global scale & align Shinano meshes so soles touch lucia_min_z and eyes/hips align nicely
     # Measure current min_z and eye/pelvis centers

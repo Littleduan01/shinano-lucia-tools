@@ -16,6 +16,8 @@
 !/rpf-loader/src/*.rs
 !/scripts/
 !/scripts/*.py
+!/scripts/secondary_motion/
+!/scripts/secondary_motion/*.py
 !/docs/
 !/docs/*.md
 !/examples/

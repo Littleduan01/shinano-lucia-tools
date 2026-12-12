@@ -12,7 +12,7 @@ import urllib.request
 import zipfile
 
 REPO = Path(__file__).resolve().parents[1]
-VERSION = "v0.1.0-rc.3"
+VERSION = "v0.1.0-rc.4"
 RPF_LOADER = "darner_rpf_mods"
 SIXNG = "4b53554e128e8984165991f4045e358455d1d8e8"
 VICERPF = "582b5abee574c5a748728199322627dd7914d8ef"
@@ -119,7 +119,8 @@ def package(args, kit, tmp):
     for wheel in wheels.glob("*.whl"):
         with zipfile.ZipFile(wheel) as z:
             z.extractall(python / "packages")
-    run(python / "python.exe", "-B", "-c", "import numpy, PIL.Image, player_inputs")
+    run(python / "python.exe", "-B", "-c",
+        "import numpy, PIL.Image, player_inputs, secondary_motion, secondary_motion.validation")
 
 
 def main():

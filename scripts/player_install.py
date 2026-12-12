@@ -14,7 +14,7 @@ import uuid
 REPO = Path(__file__).resolve().parents[1]
 TOOLS = REPO / "tools"
 PHASE = "启动"
-VERSION = "v0.1.0-rc.3"
+VERSION = "v0.1.0-rc.4"
 RPF_LOADER_DLL = "darner_rpf_mods.dll"
 
 
@@ -199,9 +199,9 @@ def install(args, home, journal):
                 subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, **options)
 
             build_inputs(work, game, model, original, Path(args.blender), TOOLS, progress, run)
-            progress("打包并回读核对")
+            progress("生成猫耳、尾巴、丝带、挂带和裙摆物理，打包并回读核对")
             output = work / "result"
-            run([sys.executable, REPO / "scripts/build_single_coat.py", output], env=env, check=True)
+            run([sys.executable, REPO / "scripts/build_single_coat.py", output, "--physics"], env=env, check=True)
         progress("安装到游戏并记录备份")
         pairs = [(output / "packs.rpf", rpf), (output / "peds_loose.ttpf", tex)]
         if plugin is not None:
